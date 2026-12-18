@@ -34,7 +34,7 @@ While a ticket waits for the owner, the dispatcher starts the next one. `xtask n
 | Dispatcher | Picks the highest priority ready ticket whose dependencies are closed | `cargo xtask next`, `harness.yml` | — |
 | Analyst | Readiness check, implementation plan, or a question to the owner | Claude Sonnet 5.5, `agent-develop.yml` | `user-story` skill |
 | Developer | Branch, feature file, tests first, code, docs, pull request; fix runs | Claude Opus 5.5, `agent-develop.yml`, `agent-fix.yml` | `develop-story` skill |
-| Reviewer | Review and structured verdict with a risk level | Claude Sonnet 5.5, `agent-review.yml` | `review-pr` skill |
+| Reviewer | Review and structured verdict with a risk level, published as a GitHub review with one comment per finding on its line | Claude Sonnet 5.5, `agent-review.yml` | `review-pr` skill |
 | Merge gate | Required checks, risk or approval, squash merge, traceability matrix | `merge-gate.yml` | — |
 
 All agents read [CLAUDE.md](../CLAUDE.md). Models are set in `claude_args` of each workflow.

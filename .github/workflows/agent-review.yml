@@ -66,7 +66,29 @@ jobs:
             .claude/skills/review-pr/SKILL.md for pull request #${{ env.PR }} of ${{ env.REPO }}.
             The checked-out commit is its head; the diff is `git diff origin/develop...HEAD`.
             The deterministic risk check says: ${{ steps.risk.outputs.risk }} (risk.md).
-            Post your review as one pull request comment (`gh api`), then answer with the verdict.
+            Do not post anything: answer with the verdict, the workflow publishes it as a review.
+      - name: Publish the review
+        env:
+          VERDICT: ${{ steps.claude.outputs.structured_output }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # Findings with a place in the code become line comments of one GitHub review.
+          jq --arg sha "$SHA" '{
+            commit_id: $sha,
+            event: "COMMENT",
+            body: ("**Review** (risk: \(.risk))\n\n\(.summary)"
+              + ([.findings[] | select((.file // "") == "" or .line == null)
+                 | "\n- **\(.severity)**: \(.text)"] | join(""))),
+            comments: [.findings[] | select((.file // "") != "" and .line != null)
+              | {path: .file, line: .line, side: "RIGHT", body: "**\(.severity)**: \(.text)"}]
+          }' <<<"$VERDICT" > review.json
+          if ! gh api "repos/$REPO/pulls/$PR/reviews" --input review.json >/dev/null 2>review.err; then
+            # A line outside the diff makes GitHub refuse the whole review: put every finding in the body.
+            cat review.err
+            jq '.body += ([.comments[] | "\n- \(.path):\(.line) \(.body)"] | join("")) | .comments = []' review.json > flat.json
+            gh api "repos/$REPO/pulls/$PR/reviews" --input flat.json >/dev/null
+          fi
       - name: Apply the verdict
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}

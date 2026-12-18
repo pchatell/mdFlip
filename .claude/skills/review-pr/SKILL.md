@@ -27,7 +27,7 @@ You are the reviewer, a different model from the developer. You find what the de
 
 ## Verdict
 
-Post one review comment that ends with this JSON block, and nothing after it:
+Do not post anything yourself: answer with the verdict below, and the workflow publishes it as a GitHub review on the pull request, each finding as a comment on its line, the summary as the review body.
 
 ```json
 {
@@ -42,5 +42,6 @@ Post one review comment that ends with this JSON block, and nothing after it:
 ```
 
 - `risk`: `high` if the deterministic check said high (you cannot lower it) or if you found a reason above; otherwise `low`.
-- `findings`: `must-fix` defects send the pull request back to the developer before anything else; `suggestion` ones are left to the developer.
+- `findings`: `must-fix` defects send the pull request back to the developer before anything else; `suggestion` ones are left to the developer. Give `file` (path from the repository root) and `line` (line number in the new version of the file, on a line the pull request changed) whenever the finding is about a place in the code; a finding without them goes into the review body.
+- Each `text` stands on its own in a review thread: what is wrong, why, and what to do.
 - `reasons` and `focus` are what the owner reads first: plain, specific, with file names.

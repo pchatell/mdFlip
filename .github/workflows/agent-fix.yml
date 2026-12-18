@@ -96,7 +96,8 @@ jobs:
 
             Read the CI logs or review comments with `gh api` when you need more. Fix, check locally,
             commit with `type(scope): #${{ steps.pr.outputs.issue }} description` and the trailer
-            `Refs: #${{ steps.pr.outputs.issue }}`, and answer each review comment. DO NOT push:
+            `Refs: #${{ steps.pr.outputs.issue }}`, and reply in each review thread you address
+            (`gh api repos/${{ env.REPO }}/pulls/${{ env.PR }}/comments/<id>/replies`). DO NOT push:
             the workflow does it.
       - name: Push
         if: steps.pr.outputs.go == 'true'
