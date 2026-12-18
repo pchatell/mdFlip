@@ -1,0 +1,23 @@
+name: Epic
+description: A group of user stories around one user goal.
+title: "[Epic] <Goal>"
+labels: ["type:epic"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One sentence on the value for the user.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: The epic's stories, linked as sub-issues.
+      value: "- [ ] #"
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      value: "- "
