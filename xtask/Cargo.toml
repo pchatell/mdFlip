@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "MdFlip project tooling: feature files sync and check, acceptance gate, architecture rules."
+description = "MdFlip project tooling: feature files, acceptance gate, architecture rules and the automated development harness."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 gherkin = "0.16"
+globset = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

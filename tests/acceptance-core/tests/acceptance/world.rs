@@ -4,7 +4,10 @@ use cucumber::World;
 use std::path::PathBuf;
 use tempfile::TempDir;
 use xtask::acceptance::Gate;
+use xtask::docs::DocMap;
 use xtask::github::Issue;
+use xtask::risk::Assessment;
+use xtask::trace::PullRequest;
 
 #[derive(Debug, World)]
 #[world(init = Self::new)]
@@ -12,6 +15,7 @@ pub struct AcceptanceWorld {
     /// Scratch directory, removed after the scenario.
     pub dir: TempDir,
     pub harness: HarnessState,
+    pub dev: DevHarnessState,
 }
 
 /// State of the repository-foundation scenarios (issue #37).
@@ -24,11 +28,25 @@ pub struct HarnessState {
     pub problems: Vec<String>,
 }
 
+/// State of the automated development harness scenarios (issue #39).
+#[derive(Debug, Default)]
+pub struct DevHarnessState {
+    pub tickets: Vec<Issue>,
+    pub picked: Option<u64>,
+    pub issue: Option<u64>,
+    pub changed: Vec<String>,
+    pub assessment: Option<Assessment>,
+    pub pull_request: Option<PullRequest>,
+    pub doc_map: Option<DocMap>,
+    pub problems: Vec<String>,
+}
+
 impl AcceptanceWorld {
     fn new() -> Self {
         Self {
             dir: TempDir::new().expect("cannot create a temporary directory"),
             harness: HarnessState::default(),
+            dev: DevHarnessState::default(),
         }
     }
 }

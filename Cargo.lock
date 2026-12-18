@@ -18,6 +18,7 @@ dependencies = [
  "mdflip-infrastructure",
  "tempfile",
  "tokio",
+ "toml",
  "xtask",
 ]
 
@@ -1256,6 +1257,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gherkin",
+ "globset",
  "serde",
  "serde_json",
  "tempfile",

@@ -58,3 +58,60 @@ pub fn fetch_issue(number: u64) -> Result<Issue> {
     }
     serde_json::from_slice(&output.stdout).with_context(|| format!("unexpected answer for issue #{number}"))
 }
+
+fn gh_api(path: &str) -> Result<Vec<u8>> {
+    let output = Command::new("gh")
+        .args(["api", path])
+        .output()
+        .context("failed to run `gh`: install the GitHub CLI and run `gh auth login`")?;
+    if !output.status.success() {
+        bail!(
+            "`gh api {path}` failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(output.stdout)
+}
+
+/// Every open issue of the repository, pull requests left out.
+///
+/// # Errors
+/// When `gh` fails or answers something unexpected.
+pub fn fetch_open_issues() -> Result<Vec<Issue>> {
+    let mut issues = Vec::new();
+    for page in 1.. {
+        let path = format!(
+            "repos/{}/issues?state=open&per_page=100&page={page}",
+            repository()
+        );
+        let items: Vec<serde_json::Value> =
+            serde_json::from_slice(&gh_api(&path)?).context("unexpected answer for the issue list")?;
+        let count = items.len();
+        for item in items
+            .into_iter()
+            .filter(|item| item.get("pull_request").is_none())
+        {
+            issues.push(serde_json::from_value(item).context("unexpected issue in the list")?);
+        }
+        if count < 100 {
+            break;
+        }
+    }
+    Ok(issues)
+}
+
+#[derive(Deserialize)]
+struct State {
+    state: String,
+}
+
+/// Is an issue closed? A missing issue counts as open.
+///
+/// # Errors
+/// When `gh` fails.
+pub fn is_closed(number: u64) -> Result<bool> {
+    let path = format!("repos/{}/issues/{number}", repository());
+    let state: State = serde_json::from_slice(&gh_api(&path)?)
+        .with_context(|| format!("unexpected answer for issue #{number}"))?;
+    Ok(state.state == "closed")
+}
