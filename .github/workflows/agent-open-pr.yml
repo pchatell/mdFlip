@@ -1,0 +1,60 @@
+# Opens the pull request of a pushed agent branch (docs/harness.md). Started by agent-develop.yml.
+# No LLM. claude-code-action revokes its app token when it ends, so this job asks for a fresh
+# Claude app token: a pull request opened with it starts CI, and the owner can approve it.
+name: Agent open pull request
+
+on:
+  repository_dispatch:
+    types: [agent-open-pr]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  id-token: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REPO: ${{ github.repository }}
+  ISSUE: ${{ github.event.client_payload.issue }}
+  BRANCH: ${{ github.event.client_payload.branch }}
+  TITLE: ${{ github.event.client_payload.title }}
+  BODY: ${{ github.event.client_payload.body }}
+
+jobs:
+  open:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the pull request with a Claude app token
+        run: |
+          set -euo pipefail
+          [[ "$ISSUE" =~ ^[0-9]+$ && "$BRANCH" == feature/${ISSUE}-* ]] \
+            || { echo "::error::unexpected issue '$ISSUE' or branch '$BRANCH'"; exit 1; }
+          # The same OIDC exchange as claude-code-action (audience claude-code-github-action).
+          oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=claude-code-github-action" | jq -r '.value')
+          echo "::add-mask::$oidc"
+          app_token=$(curl -sSf -X POST -H "Authorization: Bearer $oidc" \
+            https://api.anthropic.com/api/github/github-app-token-exchange | jq -r '.token // .app_token // empty')
+          [ -n "$app_token" ] || { echo "::error::no Claude app token"; exit 1; }
+          echo "::add-mask::$app_token"
+          existing=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            pr=$existing
+          else
+            pr=$(GH_TOKEN="$app_token" gh api "repos/$REPO/pulls" -f base=develop -f head="$BRANCH" \
+              -f title="$TITLE" -f body="$BODY" --jq .number)
+          fi
+          GH_TOKEN="$app_token" gh api -X DELETE /installation/token >/dev/null || true
+          gh api "repos/$REPO/issues/$pr/labels" -f "labels[]=$(gh api "repos/$REPO/issues/$ISSUE" --jq '[.labels[].name | select(startswith("epic:"))][0] // "type:tech"')" >/dev/null
+          gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+          gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:blocked" >/dev/null || true
+          gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:in-review" >/dev/null
+          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="Pull request #$pr opened." >/dev/null
+      - if: failure()
+        run: |
+          gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+          gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:blocked" >/dev/null
+          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="The branch \`$BRANCH\` is pushed but its pull request could not be opened: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null
