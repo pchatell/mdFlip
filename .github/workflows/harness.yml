@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write # repository_dispatch needs it
   issues: write
   pull-requests: write
   actions: read
@@ -88,7 +88,12 @@ jobs:
           if [ -z "$issue" ]; then exit 0; fi
           gh api -X DELETE "repos/$REPO/issues/$issue/labels/status:ready" >/dev/null || true
           gh api "repos/$REPO/issues/$issue/labels" -f "labels[]=status:in-progress" >/dev/null
-          gh api "repos/$REPO/dispatches" -f event_type=agent-develop -F "client_payload[issue]=$issue" >/dev/null
+          if ! gh api "repos/$REPO/dispatches" -f event_type=agent-develop -F "client_payload[issue]=$issue" >/dev/null; then
+            # Put the ticket back, or it would hold the WIP limit with no agent on it.
+            gh api -X DELETE "repos/$REPO/issues/$issue/labels/status:in-progress" >/dev/null || true
+            gh api "repos/$REPO/issues/$issue/labels" -f "labels[]=status:ready" >/dev/null
+            exit 1
+          fi
           echo "Started #$issue" >> "$GITHUB_STEP_SUMMARY"
 
   # CI finished on a pull request: review it, or send it back to the developer.
