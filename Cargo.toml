@@ -4,6 +4,7 @@ members = [
     "crates/domain",
     "crates/application",
     "crates/infrastructure",
+    "app",
     "tests/acceptance-core",
     "xtask",
 ]
@@ -13,7 +14,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/pchatell/mdFlip"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 mdflip-domain = { path = "crates/domain" }

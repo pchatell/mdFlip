@@ -6,3 +6,4 @@ tests/acceptance-ui/.features-gen/
 test-results/
 playwright-report/
 .DS_Store
+/app/gen/

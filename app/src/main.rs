@@ -1,0 +1,56 @@
+//! MdFlip desktop app: the composition root.
+//!
+//! It opens the main window declared in `tauri.conf.json`. There is no plugin
+//! and no IPC command yet: the window loads the UI and grants it nothing.
+
+// No console window next to the app on Windows release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("MdFlip failed to start: {error}");
+        std::process::exit(1);
+    }
+}
+
+/// Builds the app and runs its event loop until the last window closes.
+fn run() -> tauri::Result<()> {
+    tauri::Builder::default().run(tauri::generate_context!())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    fn read_json(file: &str) -> Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let text = std::fs::read_to_string(&path).expect("config file readable");
+        serde_json::from_str(&text).expect("config file is valid JSON")
+    }
+
+    #[test]
+    fn the_only_window_is_titled_mdflip() {
+        let config = read_json("tauri.conf.json");
+        let windows = config["app"]["windows"].as_array().expect("windows list");
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0]["label"], "main");
+        assert_eq!(windows[0]["title"], "MdFlip");
+    }
+
+    #[test]
+    fn the_csp_allows_only_the_app_itself() {
+        let config = read_json("tauri.conf.json");
+        let csp = config["app"]["security"]["csp"].as_str().expect("a CSP is set");
+        assert!(csp.contains("default-src 'self'"));
+        assert!(!csp.contains("unsafe-inline"));
+        assert!(!csp.contains("unsafe-eval"));
+        assert_eq!(config["app"]["withGlobalTauri"], false);
+    }
+
+    #[test]
+    fn the_default_capability_grants_nothing() {
+        let capability = read_json("capabilities/default.json");
+        assert_eq!(capability["windows"], serde_json::json!(["main"]));
+        assert_eq!(capability["permissions"], serde_json::json!([]));
+    }
+}

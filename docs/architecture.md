@@ -165,6 +165,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | `crates/domain` | `mdflip-domain` | none | MdFlip domain: entities, value objects and business rules. Depends on nothing but std. |
 | `crates/application` | `mdflip-application` | `mdflip-domain` | MdFlip application layer: use cases and the ports (traits) they need. |
 | `crates/infrastructure` | `mdflip-infrastructure` | `mdflip-application`, `mdflip-domain` | MdFlip infrastructure layer: adapters implementing the application ports. |
+| `app` | `mdflip` | none | MdFlip desktop app: composition root, IPC commands and Tauri wiring. |
 | `tests/acceptance-core` | `acceptance-core` | `mdflip-application`, `mdflip-domain`, `mdflip-infrastructure`, `xtask` | Acceptance tests of the @core scenarios in features/, run by cucumber against the application layer. |
 | `xtask` | `xtask` | none | MdFlip project tooling: feature files, acceptance gate, architecture rules and the automated development harness. |
 <!-- /generated:crates -->
@@ -176,4 +177,5 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | --- | --- | --- | --- |
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
+| #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
 <!-- /generated:features -->
