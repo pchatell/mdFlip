@@ -104,7 +104,6 @@ jobs:
       - name: Push
         if: steps.pr.outputs.go == 'true'
         env:
-          APP_TOKEN: ${{ steps.claude.outputs.github_token }}
           PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
           HEAD: ${{ steps.pr.outputs.head }}
         run: |
@@ -113,7 +112,7 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -f body="The fix run made no commit." >/dev/null
             exit 1
           fi
-          # Not GITHUB_TOKEN, so that CI runs again; AGENTS_PUSH_TOKEN when set, since the
+          # Not GITHUB_TOKEN, so that CI runs again; AGENTS_PUSH_TOKEN, since the
           # Claude app may not change workflow files. The empty extraheader drops the
           # GITHUB_TOKEN header that actions/checkout keeps, which git would send instead.
-          git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
+          git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
