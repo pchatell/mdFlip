@@ -1,0 +1,145 @@
+# Analyst then developer on one ticket (docs/harness.md). Started by harness.yml.
+name: Agent develop
+
+on:
+  repository_dispatch:
+    types: [agent-develop]
+
+concurrency:
+  group: agent-ticket-${{ github.event.client_payload.issue }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+  actions: read
+
+env:
+  ISSUE: ${{ github.event.client_payload.issue }}
+  REPO: ${{ github.repository }}
+  CARGO_TERM_COLOR: always
+
+jobs:
+  analyst:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      ready: ${{ steps.verdict.outputs.ready }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: >-
+            --model claude-sonnet-5-5 --max-turns 40
+            --allowedTools "Bash(gh:*),Bash(cargo xtask:*),Read,Glob,Grep"
+            --json-schema '{"type":"object","properties":{"ready":{"type":"boolean"},"summary":{"type":"string"}},"required":["ready","summary"]}'
+          prompt: |
+            You are the ANALYST of the MdFlip harness. Read CLAUDE.md, then follow the
+            "Readiness check" section of .claude/skills/user-story/SKILL.md for issue #${{ env.ISSUE }}
+            of ${{ env.REPO }} (use `gh api`).
+            - Unclear story: comment the question with the possible readings and your recommendation,
+              mention @${{ github.repository_owner }}, add the label status:needs-clarification,
+              and answer ready=false.
+            - Ready story: comment your implementation plan (layers, files, tests per @ac tag, sizing
+              decisions you foresee) and answer ready=true.
+            Do not change any file of the repository.
+      - id: verdict
+        env:
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          set -euo pipefail
+          ready=$(jq -r '.ready' <<<"$OUTPUT")
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          if [ "$ready" != true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+            gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null
+          fi
+      - if: failure()
+        run: |
+          gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+          gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:blocked" >/dev/null
+          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="The analyst run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null
+
+  developer:
+    needs: analyst
+    if: needs.analyst.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: >-
+            --model claude-opus-5-5 --max-turns 250
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep"
+            --json-schema '{"type":"object","properties":{"outcome":{"enum":["pull_request","needs_decision","failed"]},"branch":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["outcome"]}'
+          prompt: |
+            You are the DEVELOPER of the MdFlip harness. Read CLAUDE.md, then follow
+            .claude/skills/develop-story/SKILL.md for issue #${{ env.ISSUE }} of ${{ env.REPO }}.
+            The analyst's plan is the latest comment on the issue (`gh api`).
+            Commit on a new branch feature/${{ env.ISSUE }}-<slug> but DO NOT push and DO NOT open
+            the pull request: the workflow does it. Answer:
+            - outcome=pull_request with branch, title (`type(scope): #${{ env.ISSUE }} description`)
+              and body (from .github/pull_request_template.md, with `Closes #${{ env.ISSUE }}`);
+            - outcome=needs_decision once the type:decision issue is open and the ticket labelled;
+            - outcome=failed with the reason in body if you cannot finish.
+      - name: Push and open the pull request
+        env:
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          APP_TOKEN: ${{ steps.claude.outputs.github_token }}
+        run: |
+          set -euo pipefail
+          outcome=$(jq -r '.outcome' <<<"$OUTPUT")
+          case "$outcome" in
+            pull_request)
+              branch=$(jq -r '.branch' <<<"$OUTPUT")
+              [[ "$branch" == feature/${ISSUE}-* ]] || { echo "::error::unexpected branch $branch"; exit 1; }
+              git push "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git" "$branch:$branch"
+              # Opened with the Claude app token so that CI runs on it.
+              pr=$(GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls" -f base=develop -f head="$branch" \
+                -f title="$(jq -r '.title' <<<"$OUTPUT")" -f body="$(jq -r '.body' <<<"$OUTPUT")" --jq .number)
+              gh api "repos/$REPO/issues/$pr/labels" -f "labels[]=$(gh api "repos/$REPO/issues/$ISSUE" --jq '[.labels[].name | select(startswith("epic:"))][0] // "type:tech"')" >/dev/null
+              gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+              gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:in-review" >/dev/null
+              gh api "repos/$REPO/issues/$ISSUE/comments" -f body="Pull request #$pr opened." >/dev/null
+              ;;
+            needs_decision)
+              gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+              gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null
+              ;;
+            *)
+              gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+              gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:blocked" >/dev/null
+              gh api "repos/$REPO/issues/$ISSUE/comments" -f body="Developer run gave up: $(jq -r '.body // "no reason"' <<<"$OUTPUT")" >/dev/null
+              gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null
+              ;;
+          esac
+      - if: failure()
+        run: |
+          gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
+          gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:blocked" >/dev/null
+          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="The developer run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null

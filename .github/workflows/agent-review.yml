@@ -1,0 +1,115 @@
+# Deterministic risk check, then the reviewer agent, on a pull request whose
+# CI is green (docs/harness.md). Started by harness.yml.
+name: Agent review
+
+on:
+  repository_dispatch:
+    types: [agent-review]
+
+concurrency:
+  group: agent-pr-${{ github.event.client_payload.pr }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  id-token: write
+  actions: read
+
+env:
+  PR: ${{ github.event.client_payload.pr }}
+  REPO: ${{ github.repository }}
+  OWNER: ${{ github.repository_owner }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  CARGO_TERM_COLOR: always
+
+jobs:
+  review:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - id: pr
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          echo "head=$(jq -r .head.ref pr.json)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .head.sha pr.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Deterministic risk
+        id: risk
+        env:
+          PR_BRANCH: ${{ steps.pr.outputs.head }}
+        run: |
+          set -euo pipefail
+          PR_TITLE=$(jq -r .title pr.json)
+          export PR_TITLE
+          cargo xtask risk --base origin/develop --json > risk.json
+          cargo xtask risk --base origin/develop > risk.md
+          echo "risk=$(jq -r .risk risk.json)" >> "$GITHUB_OUTPUT"
+          gh api "repos/$REPO/issues/$PR/comments" -F body=@risk.md >/dev/null
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: >-
+            --model claude-sonnet-5-5 --max-turns 80
+            --allowedTools "Bash(gh:*),Bash(git:*),Bash(cargo xtask:*),Read,Glob,Grep"
+            --json-schema '{"type":"object","properties":{"risk":{"enum":["low","high"]},"reasons":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"enum":["must-fix","suggestion"]},"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}},"required":["severity","text"]}},"focus":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["risk","reasons","findings","focus","summary"]}'
+          prompt: |
+            You are the REVIEWER of the MdFlip harness. Read CLAUDE.md, then follow
+            .claude/skills/review-pr/SKILL.md for pull request #${{ env.PR }} of ${{ env.REPO }}.
+            The checked-out commit is its head; the diff is `git diff origin/develop...HEAD`.
+            The deterministic risk check says: ${{ steps.risk.outputs.risk }} (risk.md).
+            Post your review as one pull request comment (`gh api`), then answer with the verdict.
+      - name: Apply the verdict
+        env:
+          VERDICT: ${{ steps.claude.outputs.structured_output }}
+          DETERMINISTIC: ${{ steps.risk.outputs.risk }}
+        run: |
+          set -euo pipefail
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body pr.json)" | head -1 | grep -oE '[0-9]+' || true)
+          must_fix=$(jq '[.findings[] | select(.severity == "must-fix")] | length' <<<"$VERDICT")
+          if [ "$must_fix" -gt 0 ]; then
+            jq -r '"The reviewer asks for these fixes:\n" + ([.findings[] | select(.severity == "must-fix") | "- \(.file // "")\(if .line then ":\(.line)" else "" end) \(.text)"] | join("\n"))' <<<"$VERDICT" > fixes.md
+            gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
+              -f "client_payload[reason]=$(cat fixes.md)" >/dev/null
+            exit 0
+          fi
+          risk=$(jq -r .risk <<<"$VERDICT")
+          if [ "$DETERMINISTIC" = high ]; then risk=high; fi
+          for label in risk:low risk:high; do
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" >/dev/null 2>&1 || true
+          done
+          gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$risk" >/dev/null
+          if [ "$risk" = low ] && [ "${{ vars.AGENTS_AUTOMERGE }}" = true ]; then
+            gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
+            exit 0
+          fi
+          # Ask the owner: summary first, then where to look.
+          {
+            echo "@$OWNER your approval is needed on this pull request (risk: $risk)."
+            echo
+            jq -r '.summary' <<<"$VERDICT"
+            echo
+            echo "**Why**"
+            sed -n '3,$p' risk.md
+            jq -r '.reasons[] | "- " + .' <<<"$VERDICT"
+            echo
+            echo "**Look first at**"
+            jq -r '.focus[] | "- " + .' <<<"$VERDICT"
+            echo
+            echo "Approve to merge, or request changes: your comments go back to the developer."
+          } > ask.md
+          gh api "repos/$REPO/issues/$PR/comments" -F body=@ask.md >/dev/null
+          gh api "repos/$REPO/pulls/$PR/requested_reviewers" -f "reviewers[]=$OWNER" >/dev/null 2>&1 || true
+          if [ -n "$issue" ]; then
+            gh api -X DELETE "repos/$REPO/issues/$issue/labels/status:in-review" >/dev/null 2>&1 || true
+            gh api "repos/$REPO/issues/$issue/labels" -f "labels[]=status:needs-approval" >/dev/null
+          fi
+          gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null
