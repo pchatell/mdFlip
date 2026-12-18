@@ -145,7 +145,7 @@ Added with the desktop app (#8): `e2e` (Linux, `xvfb`, `tauri-driver`), `build` 
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
 
-The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml`, `docs-audit.yml`) are described in [harness.md](harness.md).
+The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml`, `docs-audit.yml`) are described in [harness.md](harness.md). They push agent branches with `AGENTS_PUSH_TOKEN`, as the Technical notes explain.
 
 ## Technical notes
 
