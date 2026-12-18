@@ -36,11 +36,11 @@ jobs:
       - id: pr
         run: |
           set -euo pipefail
-          gh api "repos/$REPO/pulls/$PR" > pr.json
-          echo "head=$(jq -r .head.ref pr.json)" >> "$GITHUB_OUTPUT"
-          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body pr.json)" | head -1 | grep -oE '[0-9]+' || true)
+          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          echo "head=$(jq -r .head.ref "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
-          if jq -e '[.labels[].name] | index("agent:paused")' pr.json >/dev/null; then
+          if jq -e '[.labels[].name] | index("agent:paused")' "$RUNNER_TEMP/pr.json" >/dev/null; then
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           runs=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | contains(\"$MARKER\"))] | length")
