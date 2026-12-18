@@ -56,6 +56,8 @@ jobs:
       - id: claude
         uses: anthropics/claude-code-action@v1
         with:
+          # Agent runs are started by the harness through repository_dispatch (GITHUB_TOKEN).
+          allowed_bots: "github-actions,github-actions[bot]"
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: >-
             --model claude-sonnet-5-5 --max-turns 80
