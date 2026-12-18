@@ -124,8 +124,9 @@ jobs:
               branch=$(jq -r '.branch' <<<"$OUTPUT")
               [[ "$branch" == feature/${ISSUE}-* ]] || { echo "::error::unexpected branch $branch"; exit 1; }
               # The Claude app may not change workflow files: AGENTS_PUSH_TOKEN (contents and
-              # workflows) pushes when set.
-              git push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "$branch:$branch"
+              # workflows) pushes when set. The empty extraheader drops the GITHUB_TOKEN header
+              # that actions/checkout keeps, which git would send instead of the URL token.
+              git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "$branch:$branch"
               # Opened with the Claude app token so that CI runs on it.
               pr=$(GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls" -f base=develop -f head="$branch" \
                 -f title="$(jq -r '.title' <<<"$OUTPUT")" -f body="$(jq -r '.body' <<<"$OUTPUT")" --jq .number)

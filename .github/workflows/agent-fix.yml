@@ -114,5 +114,6 @@ jobs:
             exit 1
           fi
           # Not GITHUB_TOKEN, so that CI runs again; AGENTS_PUSH_TOKEN when set, since the
-          # Claude app may not change workflow files.
-          git push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
+          # Claude app may not change workflow files. The empty extraheader drops the
+          # GITHUB_TOKEN header that actions/checkout keeps, which git would send instead.
+          git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"

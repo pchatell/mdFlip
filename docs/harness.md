@@ -94,7 +94,7 @@ The owner sets, in the repository settings:
 | Name | Kind | Value |
 | --- | --- | --- |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Secret | Output of `claude setup-token` |
-| `AGENTS_PUSH_TOKEN` | Secret | Fine-grained personal access token on this repository only, with *Contents* and *Workflows* read and write. It pushes the agents' branches, because the Claude GitHub App may not change files under `.github/workflows/`. Pull requests are still opened by the Claude app, so the owner can approve them. |
+| `AGENTS_PUSH_TOKEN` | Secret | Fine-grained personal access token on this repository only, with *Contents* and *Workflows* read and write. It pushes the agents' branches, because the Claude GitHub App may not change files under `.github/workflows/`. Pull requests are still opened by the Claude app, so the owner can approve them. The push resets the `extraheader` that `actions/checkout` keeps, otherwise git sends the `GITHUB_TOKEN` instead. |
 | `AGENTS_ENABLED` | Variable | `true` to run the harness, anything else stops it |
 | `AGENTS_AUTOMERGE` | Variable | `true` to merge low-risk pull requests alone; otherwise every pull request waits for the owner (pilot) |
 | `AGENTS_WIP` | Variable | Tickets in progress at once, default `1` |
