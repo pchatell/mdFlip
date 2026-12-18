@@ -151,7 +151,7 @@ The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml
 
 Durable knowledge found during development or review: constraints, traps, reasons for non-obvious choices. One short paragraph each, with the issue that found it.
 
-- GitHub Actions events created with `GITHUB_TOKEN` start no workflow, except `repository_dispatch` and `workflow_dispatch`. The harness chains its workflows with `repository_dispatch`, and pushes and opens pull requests with the Claude GitHub App token so that CI runs on them (#39). That app may not create or change workflow files, so branches are pushed with the owner's `AGENTS_PUSH_TOKEN` when it is set (#45).
+- GitHub Actions events created with `GITHUB_TOKEN` start no workflow, except `repository_dispatch` and `workflow_dispatch`. The harness chains its workflows with `repository_dispatch`, and pushes and opens pull requests with the Claude GitHub App token so that CI runs on them (#39). That app may not create or change workflow files, so branches are pushed with the owner's `AGENTS_PUSH_TOKEN` when it is set (#45). `actions/checkout` keeps the `GITHUB_TOKEN` as an `http.https://github.com/.extraheader` header, which git sends instead of the token in a push URL, so those pushes reset it with `git -c http.https://github.com/.extraheader= push` (#47).
 
 ## Generated reference
 
