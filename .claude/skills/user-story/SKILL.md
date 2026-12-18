@@ -89,6 +89,18 @@ A story gets the `status:ready` label only when:
 - it has a parent epic, a priority and a size;
 - its dependencies are delivered or listed.
 
+## Readiness check (analyst agent)
+
+Before development starts, the analyst agent of the harness (`docs/harness.md`) checks the story against the Definition of Ready and this skill, then reads it as the developer will:
+
+- Can each scenario be automated as written, with an observable `Then`?
+- Is any business rule missing, ambiguous or contradicted by another story or a delivered feature?
+- Are the "Depends on" issues closed?
+
+If the story can be read two ways, the analyst does not guess. It comments on the issue with the question, the two or three possible readings and the one it recommends, mentions the owner, and swaps `status:ready` for `status:needs-clarification`. Otherwise it posts the implementation plan as a comment and hands over to the developer.
+
+A wording fix that does not change the behaviour (typo, a step reworded to be testable with the same meaning) is not a question: the analyst edits the issue and says so in its comment.
+
 ## Epics
 
 An epic groups stories around one user goal. It uses the `epic.yml` template:
@@ -108,7 +120,7 @@ Each story is a sub-issue of its epic and carries the matching `epic:<name>` lab
 | Epic | `epic:files`, `epic:preview`, `epic:mermaid`, `epic:editing`, `epic:theme`, `epic:packaging` | Exactly one on a story. |
 | Priority | `priority:P0` (MVP must-have), `priority:P1` (important), `priority:P2` (nice to have) | Exactly one. |
 | Size | `size:S` (≤ half a day), `size:M` (≤ 2 days), `size:L` (must be split) | Exactly one on a story. |
-| Status | `status:ready` | Added once the Definition of Ready is met. |
+| Status | `status:ready`, then the harness states `status:in-progress`, `status:needs-clarification`, `status:needs-decision`, `status:in-review`, `status:needs-approval`, `status:blocked` | `status:ready` is added once the Definition of Ready is met; the agents manage the others (`docs/harness.md`). |
 
 The `MVP` milestone holds every `priority:P0` story.
 
@@ -128,6 +140,7 @@ The `MVP` milestone holds every `priority:P0` story.
 - [ ] 3 to 7 scenarios, size S or M.
 - [ ] No implementation details in scenarios.
 - [ ] Out of scope filled in, labels and epic set.
+- [ ] Each scenario of the feature file carries its `@ac-<issue>.<n>` tag (added by `cargo xtask features sync`).
 
 ## Full example
 

@@ -45,7 +45,7 @@ mdflip/
 │   ├── acceptance-core/       # cucumber (Rust) steps, application layer
 │   ├── acceptance-ui/         # playwright-bdd steps, UI with a mocked backend
 │   └── e2e/                   # WebdriverIO + tauri-driver on the built app (with #8)
-├── xtask/                     # tooling: features sync/check, acceptance gate, arch rules
+├── xtask/                     # tooling: features, acceptance gate, arch rules, harness (next, risk, trace, docs)
 ├── docs/                      # backlog, this document, ADRs
 └── .github/                   # issue and PR templates, workflows, dependabot
 ```
@@ -121,7 +121,7 @@ How: system webview instead of a bundled Chromium; Mermaid imported only when a 
 | `release/<x.y.z>` | `develop` | `main`, then `develop` | merge commit | Freeze, `@manual` checks, version, changelog |
 | `hotfix/<x.y.z>` | `main` | `main`, then `develop` | merge commit | Urgent fix of a release |
 
-Conventional Commits (checked on the PR title, which becomes the squash commit), one story per PR with `Closes #N`, SemVer (`0.x` until the MVP milestone closes). Branches created by Claude sessions are named `claude/...` and are treated as `feature/*`.
+Conventional Commits with the work item first in the description (`feat(files): #9 open a markdown file from disk`) and a `Refs: #9` trailer on every commit, one story per PR with `Closes #N` (checked by `cargo xtask trace check`), SemVer (`0.x` until the MVP milestone closes). Branches created by Claude sessions are named `claude/...` and are treated as `feature/*`.
 
 ## CI/CD (GitHub Actions)
 
@@ -137,8 +137,43 @@ Conventional Commits (checked on the PR title, which becomes the squash commit),
 | `acceptance-core` | `@core` scenarios |
 | `acceptance-ui` | `@ui` scenarios, Chromium and WebKit |
 | `audit` | `cargo deny` (advisories, bans, sources), `pnpm audit` |
+| `traceability` | Branch, PR title and body, every commit name the work item (`cargo xtask trace check`) |
+| `docs` | Generated documentation blocks up to date, mapped code changed with its document (`cargo xtask docs check`) |
 | `acceptance-gate` | Merges the reports, enforces 100 % |
 
 Added with the desktop app (#8): `e2e` (Linux, `xvfb`, `tauri-driver`), `build` (Linux and Windows), `perf` (benchmarks and timings), and `release.yml` (installers on `release/*`, draft GitHub Release on `v*` tags).
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
+
+The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml`, `docs-audit.yml`) are described in [harness.md](harness.md).
+
+## Technical notes
+
+Durable knowledge found during development or review: constraints, traps, reasons for non-obvious choices. One short paragraph each, with the issue that found it.
+
+- GitHub Actions events created with `GITHUB_TOKEN` start no workflow, except `repository_dispatch` and `workflow_dispatch`. The harness chains its workflows with `repository_dispatch`, and pushes and opens pull requests with the Claude GitHub App token so that CI runs on them (#39).
+
+## Generated reference
+
+Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails when it is stale. Do not edit by hand.
+
+### Crates
+
+<!-- generated:crates -->
+| Path | Crate | Internal dependencies | Description |
+| --- | --- | --- | --- |
+| `crates/domain` | `mdflip-domain` | none | MdFlip domain: entities, value objects and business rules. Depends on nothing but std. |
+| `crates/application` | `mdflip-application` | `mdflip-domain` | MdFlip application layer: use cases and the ports (traits) they need. |
+| `crates/infrastructure` | `mdflip-infrastructure` | `mdflip-application`, `mdflip-domain` | MdFlip infrastructure layer: adapters implementing the application ports. |
+| `tests/acceptance-core` | `acceptance-core` | `mdflip-application`, `mdflip-domain`, `mdflip-infrastructure`, `xtask` | Acceptance tests of the @core scenarios in features/, run by cucumber against the application layer. |
+| `xtask` | `xtask` | none | MdFlip project tooling: feature files, acceptance gate, architecture rules and the automated development harness. |
+<!-- /generated:crates -->
+
+### Feature files
+
+<!-- generated:features -->
+| Issue | Feature | Scenarios | Layers |
+| --- | --- | --- | --- |
+| #37 | Set up the repository foundation and CI | 3 | @core |
+| #39 | Set up the automated development harness | 7 | @core |
+<!-- /generated:features -->

@@ -1,0 +1,41 @@
+name: Technical decision
+description: A sizing technical choice for the owner to decide (see the tech-decision skill)
+title: "Decide: "
+labels: ["type:decision"]
+body:
+  - type: input
+    id: ticket
+    attributes:
+      label: Ticket
+      description: The work item that needs the decision
+      placeholder: "#9"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What the ticket needs and why the architecture does not settle it
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Two to four options, each with what it changes, its cost and how hard it is to undo
+    validations:
+      required: true
+  - type: textarea
+    id: recommendation
+    attributes:
+      label: Recommendation
+    validations:
+      required: true
+  - type: textarea
+    id: adr
+    attributes:
+      label: Draft ADR
+      render: markdown
+  - type: markdown
+    attributes:
+      value: "Answer with a comment `/decide <option>`, or propose something else."

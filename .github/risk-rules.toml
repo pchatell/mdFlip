@@ -1,0 +1,51 @@
+# Deterministic risk rules of a pull request, read by `cargo xtask risk`.
+# One signal is enough to make a pull request high risk, and a high-risk pull
+# request waits for the owner's approval. See docs/harness.md.
+# This file is itself sensitive: changing it needs the owner's approval.
+
+max_diff_lines = 800
+perf_regression_pct = 10.0
+
+# Left out of the diff size.
+size_exclude = [
+    "tests/**",
+    "**/tests/**",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "features/**",
+    "Cargo.lock",
+    "pnpm-lock.yaml",
+    "docs/**",
+]
+
+[[sensitive]]
+reason = "Tauri permissions"
+paths = ["app/capabilities/**", "app/tauri.conf.json", "app/tauri.*.conf.json", "app/Info.plist"]
+
+[[sensitive]]
+reason = "HTML sanitizing and rendering of untrusted Markdown"
+paths = ["crates/infrastructure/src/render/**", "crates/infrastructure/src/**/sanitize*", "ui/src/views/**/mermaid*", "ui/src/views/**/Preview*"]
+
+[[sensitive]]
+reason = "Content Security Policy"
+paths = ["ui/index.html"]
+
+[[sensitive]]
+reason = "User files: risk of data loss"
+paths = ["crates/infrastructure/src/fs/**", "crates/infrastructure/src/**/file_store*", "crates/infrastructure/src/**/watch*"]
+
+[[sensitive]]
+reason = "Harness, CI and agent instructions"
+paths = [".github/**", "xtask/**", "CLAUDE.md", ".claude/**", "docs/doc-map.toml", "docs/harness.md"]
+
+[[sensitive]]
+reason = "Quality gates and budgets"
+paths = ["deny.toml", "clippy.toml", "rustfmt.toml", ".size-limit.json", ".dependency-cruiser.cjs", "eslint.config.js", "rust-toolchain.toml", "tests/acceptance-ui/playwright.config.ts", "**/vite.config.ts"]
+
+[[sensitive]]
+reason = "Release, signing and packaging"
+paths = ["app/icons/**", "app/wix/**", "app/nsis/**", "**/release*.yml", "CHANGELOG.md"]
+
+[[sensitive]]
+reason = "Architecture decisions"
+paths = ["docs/adr/**", "crates/*/Cargo.toml", "app/Cargo.toml"]
