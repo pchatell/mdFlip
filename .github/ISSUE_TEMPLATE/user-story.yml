@@ -1,0 +1,65 @@
+name: User story
+description: A user-facing feature with Gherkin acceptance criteria.
+title: "<Imperative verb + object>"
+labels: ["type:story"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write the story following the `.claude/skills/user-story/SKILL.md` skill. Then add the `epic:*`, `priority:*` and `size:*` labels and add the issue as a sub-issue of its epic.
+  - type: dropdown
+    id: persona
+    attributes:
+      label: Persona
+      options:
+        - reader
+        - writer
+        - user
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      value: |
+        **As a** 
+        **I want** 
+        **So that** 
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: Gherkin scenarios, a single "When" per scenario, 3 to 7 scenarios.
+      render: gherkin
+      value: |
+        Feature: 
+
+          Scenario: 
+            Given 
+            When 
+            Then 
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      value: "- "
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Technical constraints, dependencies, mockups.
+  - type: checkboxes
+    id: dor
+    attributes:
+      label: Definition of Ready
+      options:
+        - label: Complete statement, and "So that" carries user value
+        - label: Scenarios follow the Gherkin rules of the skill
+        - label: Epic, priority and size are set
+        - label: Dependencies are delivered or listed
