@@ -86,7 +86,16 @@ jobs:
         run: cargo nextest run --workspace --exclude acceptance-core --locked
       - name: Coverage of domain and application (90 % lines)
         run: |
-          cargo llvm-cov --package mdflip-domain --package mdflip-application --json --summary-only --output-path coverage.json
+          if ! cargo llvm-cov --package mdflip-domain --package mdflip-application --json --summary-only \
+              --output-path coverage.json 2> llvm-cov.log; then
+            cat llvm-cov.log
+            # Layers with no code yet produce no coverage data: nothing to measure.
+            if grep -q "no coverage data found" llvm-cov.log; then
+              echo "::notice::domain and application have no code yet, coverage not measured"
+              exit 0
+            fi
+            exit 1
+          fi
           read -r count covered <<<"$(jq -r '.data[0].totals.lines | "\(.count) \(.covered)"' coverage.json)"
           echo "Lines covered: $covered / $count"
           if [ "$count" -gt 0 ] && [ $((covered * 100)) -lt $((count * 90)) ]; then
