@@ -37,12 +37,12 @@ jobs:
         id: merge
         run: |
           set -euo pipefail
-          gh api "repos/$REPO/pulls/$PR" > pr.json
-          sha=$(jq -r .head.sha pr.json)
+          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
           refuse() { gh api "repos/$REPO/issues/$PR/comments" -f body="Merge gate: not merged. $1" >/dev/null; echo "::notice::$1"; exit 0; }
-          [ "$(jq -r .state pr.json)" = open ] || refuse "The pull request is not open."
-          [ "$(jq -r .base.ref pr.json)" = develop ] || refuse "Agents only merge into develop."
-          labels=$(jq '[.labels[].name]' pr.json)
+          [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = open ] || refuse "The pull request is not open."
+          [ "$(jq -r .base.ref "$RUNNER_TEMP/pr.json")" = develop ] || refuse "Agents only merge into develop."
+          labels=$(jq '[.labels[].name]' "$RUNNER_TEMP/pr.json")
           jq -e 'index("agent:paused")' <<<"$labels" >/dev/null && refuse "The pull request is paused."
 
           approved=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
@@ -60,8 +60,8 @@ jobs:
             [ "$conclusion" = success ] || refuse "Check \`$check\` is $conclusion."
           done
 
-          title=$(jq -r .title pr.json)
-          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body pr.json)" | head -1 | grep -oE '[0-9]+' || true)
+          title=$(jq -r .title "$RUNNER_TEMP/pr.json")
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
           message=""
           [ -n "$issue" ] && message=$(printf 'Closes #%s\n\nRefs: #%s' "$issue" "$issue")
           gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$sha" \
