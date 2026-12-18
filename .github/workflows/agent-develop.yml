@@ -115,6 +115,7 @@ jobs:
         env:
           OUTPUT: ${{ steps.claude.outputs.structured_output }}
           APP_TOKEN: ${{ steps.claude.outputs.github_token }}
+          PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
         run: |
           set -euo pipefail
           outcome=$(jq -r '.outcome' <<<"$OUTPUT")
@@ -122,7 +123,9 @@ jobs:
             pull_request)
               branch=$(jq -r '.branch' <<<"$OUTPUT")
               [[ "$branch" == feature/${ISSUE}-* ]] || { echo "::error::unexpected branch $branch"; exit 1; }
-              git push "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git" "$branch:$branch"
+              # The Claude app may not change workflow files: AGENTS_PUSH_TOKEN (contents and
+              # workflows) pushes when set.
+              git push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "$branch:$branch"
               # Opened with the Claude app token so that CI runs on it.
               pr=$(GH_TOKEN="$APP_TOKEN" gh api "repos/$REPO/pulls" -f base=develop -f head="$branch" \
                 -f title="$(jq -r '.title' <<<"$OUTPUT")" -f body="$(jq -r '.body' <<<"$OUTPUT")" --jq .number)
@@ -142,8 +145,17 @@ jobs:
               gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null
               ;;
           esac
+      - name: Keep the work of a failed run
+        if: failure() && steps.claude.outcome == 'success'
+        run: git bundle create "$RUNNER_TEMP/work.bundle" --branches
+      - if: failure() && steps.claude.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: developer-work-${{ env.ISSUE }}
+          path: ${{ runner.temp }}/work.bundle
+          retention-days: 14
       - if: failure()
         run: |
           gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/status:in-progress" >/dev/null || true
           gh api "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=status:blocked" >/dev/null
-          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="The developer run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null
+          gh api "repos/$REPO/issues/$ISSUE/comments" -f body="The developer run failed (its commits, if any, are in the developer-work-${{ env.ISSUE }} artifact): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null

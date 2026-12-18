@@ -105,6 +105,7 @@ jobs:
         if: steps.pr.outputs.go == 'true'
         env:
           APP_TOKEN: ${{ steps.claude.outputs.github_token }}
+          PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
           HEAD: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
@@ -112,5 +113,6 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -f body="The fix run made no commit." >/dev/null
             exit 1
           fi
-          # Pushed with the Claude app token so that CI runs again.
-          git push "https://x-access-token:${APP_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
+          # Not GITHUB_TOKEN, so that CI runs again; AGENTS_PUSH_TOKEN when set, since the
+          # Claude app may not change workflow files.
+          git push "https://x-access-token:${PUSH_TOKEN:-$APP_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
