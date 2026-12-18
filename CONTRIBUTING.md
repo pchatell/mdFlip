@@ -25,7 +25,11 @@ See [docs/architecture.md](docs/architecture.md) for the architecture and [docs/
    cargo xtask acceptance report                             # the 100 % gate
    ```
 
-5. Open a pull request to `develop` titled in Conventional Commits (`feat(files): open a markdown file from disk`), with `Closes #<issue>`.
+5. Commit with the work item first in the title and a trailer: `feat(files): #9 open a markdown file from disk`, then `Refs: #9` in the body.
+6. Run `cargo xtask trace check` and `cargo xtask docs check --base origin/develop`; update the documents that `docs/doc-map.toml` maps to your paths, or justify with `Docs: unchanged, <reason>` in the pull request.
+7. Open a pull request to `develop` with the same title format and `Closes #<issue>` in its body.
+
+Agents follow the same steps through the harness: see [docs/harness.md](docs/harness.md) and [CLAUDE.md](CLAUDE.md).
 
 ## Commands
 

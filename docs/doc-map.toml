@@ -1,0 +1,37 @@
+# Code → documentation map, read by `cargo xtask docs check`.
+# A pull request that changes a path of a link must change its document too,
+# or add the line `Docs: unchanged, <reason>` to its body. See docs/harness.md.
+
+[[link]]
+paths = ["crates/domain/src/**", "crates/application/src/**"]
+doc = "docs/architecture.md"
+section = "Layers"
+
+[[link]]
+paths = ["crates/infrastructure/src/**"]
+doc = "docs/architecture.md"
+section = "Layers"
+
+[[link]]
+paths = ["app/src/**", "ui/src/gateways/**"]
+doc = "docs/architecture.md"
+section = "Layers (IPC commands)"
+
+[[link]]
+paths = ["Cargo.toml", "crates/*/Cargo.toml", "app/Cargo.toml", "package.json", "ui/package.json"]
+doc = "docs/architecture.md"
+section = "Stack"
+
+[[link]]
+paths = [".size-limit.json", "**/benches/**"]
+doc = "docs/architecture.md"
+section = "Performance and lightness"
+
+[[link]]
+paths = [".github/workflows/**"]
+doc = "docs/architecture.md"
+section = "CI/CD (GitHub Actions)"
+
+[[link]]
+paths = [".github/workflows/agent-*.yml", ".github/workflows/merge-gate.yml", ".github/risk-rules.toml", "CLAUDE.md", ".claude/skills/**"]
+doc = "docs/harness.md"

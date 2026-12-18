@@ -1,0 +1,97 @@
+# The only way agents' pull requests reach develop (docs/harness.md). No LLM.
+# Merges when every required check passed and the pull request is low risk
+# (with AGENTS_AUTOMERGE=true) or approved by the owner on its latest commit.
+# Rulesets are not enforced on this private repository, so this gate is.
+name: Merge gate
+
+on:
+  repository_dispatch:
+    types: [merge-gate]
+
+concurrency:
+  group: merge-gate
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: read
+  checks: read
+
+env:
+  PR: ${{ github.event.client_payload.pr }}
+  REPO: ${{ github.repository }}
+  OWNER: ${{ github.repository_owner }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REQUIRED_CHECKS: >-
+    conventions rust-lint ui-lint unit features-check acceptance-core acceptance-ui
+    audit traceability docs acceptance-gate
+  CARGO_TERM_COLOR: always
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check and merge
+        id: merge
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          sha=$(jq -r .head.sha pr.json)
+          refuse() { gh api "repos/$REPO/issues/$PR/comments" -f body="Merge gate: not merged. $1" >/dev/null; echo "::notice::$1"; exit 0; }
+          [ "$(jq -r .state pr.json)" = open ] || refuse "The pull request is not open."
+          [ "$(jq -r .base.ref pr.json)" = develop ] || refuse "Agents only merge into develop."
+          labels=$(jq '[.labels[].name]' pr.json)
+          jq -e 'index("agent:paused")' <<<"$labels" >/dev/null && refuse "The pull request is paused."
+
+          approved=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
+            "[.[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\")] | last | (.state == \"APPROVED\" and .commit_id == \"$sha\")")
+          low=$(jq 'index("risk:low") != null' <<<"$labels")
+          if [ "$approved" != true ]; then
+            if [ "$low" != true ] || [ "${{ vars.AGENTS_AUTOMERGE }}" != true ]; then
+              refuse "It needs the owner's approval on its latest commit."
+            fi
+          fi
+
+          runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '[.check_runs[] | {name, conclusion}]')
+          for check in $REQUIRED_CHECKS; do
+            conclusion=$(jq -r --arg n "$check" '[.[] | select(.name == $n)] | last | .conclusion // "missing"' <<<"$runs")
+            [ "$conclusion" = success ] || refuse "Check \`$check\` is $conclusion."
+          done
+
+          title=$(jq -r .title pr.json)
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body pr.json)" | head -1 | grep -oE '[0-9]+' || true)
+          message=""
+          [ -n "$issue" ] && message=$(printf 'Closes #%s\n\nRefs: #%s' "$issue" "$issue")
+          gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$sha" \
+            -f commit_title="$title (#$PR)" -f commit_message="$message" >/dev/null
+          { echo "merged=true"; echo "issue=$issue"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+      - if: steps.merge.outputs.merged == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: develop
+          fetch-depth: 0
+      - if: steps.merge.outputs.merged == 'true'
+        uses: Swatinem/rust-cache@v2
+      - name: Traceability matrix on the issue
+        if: steps.merge.outputs.merged == 'true' && steps.merge.outputs.issue != ''
+        env:
+          ISSUE: ${{ steps.merge.outputs.issue }}
+          SHA: ${{ steps.merge.outputs.sha }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request" --jq '[.workflow_runs[] | select(.name == "CI")][0].id // empty')
+          mkdir -p reports
+          if [ -n "$run" ]; then
+            gh run download "$run" --repo "$REPO" --pattern 'acceptance-*' --dir downloads || true
+            find downloads -name '*.json' -exec cp {} reports/ \; 2>/dev/null || true
+          fi
+          { cargo xtask trace report "$ISSUE" --reports reports; echo; echo "Pull request: #$PR"; } > trace.md
+          gh api "repos/$REPO/issues/$ISSUE/comments" -F body=@trace.md >/dev/null
+          for label in status:in-review status:needs-approval status:in-progress; do
+            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/$label" >/dev/null 2>&1 || true
+          done
+      - name: Next ticket
+        if: steps.merge.outputs.merged == 'true'
+        run: gh api "repos/$REPO/dispatches" -f event_type=agent-next >/dev/null

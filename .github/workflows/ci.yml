@@ -176,6 +176,42 @@ jobs:
           cache: pnpm
       - run: pnpm audit --audit-level high
 
+  traceability:
+    name: traceability
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Branch, title, body and every commit name the work item
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: cargo xtask trace check --base "origin/${{ github.base_ref }}"
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Generated blocks up to date, mapped code documented
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            cargo xtask docs check --base "origin/${{ github.base_ref }}"
+          else
+            cargo xtask docs check
+          fi
+
   acceptance-gate:
     name: acceptance-gate
     if: always()

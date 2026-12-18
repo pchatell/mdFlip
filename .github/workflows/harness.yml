@@ -1,0 +1,150 @@
+# Router of the automated development harness (docs/harness.md). No LLM here:
+# it reacts to GitHub events and starts the agent workflows through
+# repository_dispatch, which GITHUB_TOKEN may trigger.
+name: Harness
+
+on:
+  schedule:
+    - cron: "17 * * * *" # hourly safety net: start the next ticket if idle
+    - cron: "0 7 * * 1" # Monday: documentation audit
+  workflow_dispatch:
+  repository_dispatch:
+    types: [agent-next]
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_review:
+    types: [submitted]
+
+concurrency:
+  group: harness-router
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REPO: ${{ github.repository }}
+  OWNER: ${{ github.repository_owner }}
+  MAX_FIX_RUNS: "3"
+
+jobs:
+  # The owner answered a clarification or a decision: the ticket is ready again.
+  owner-answer:
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request && github.event.comment.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    outputs:
+      restarted: ${{ steps.answer.outputs.restarted }}
+    steps:
+      - id: answer
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+          LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          BODY: ${{ github.event.issue.body }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          ticket=""
+          if jq -e 'index("status:needs-clarification")' <<<"$LABELS" >/dev/null; then
+            ticket="$NUMBER"
+            gh api -X DELETE "repos/$REPO/issues/$NUMBER/labels/status:needs-clarification" >/dev/null
+          elif jq -e 'index("type:decision")' <<<"$LABELS" >/dev/null && [[ "$COMMENT" == /decide* ]]; then
+            ticket=$(grep -oE '#[0-9]+' <<<"$BODY" | head -1 | tr -d '#')
+            gh api -X DELETE "repos/$REPO/issues/$ticket/labels/status:needs-decision" >/dev/null || true
+            gh api "repos/$REPO/issues/$ticket/comments" -f body="The owner decided in #$NUMBER: ${COMMENT#/decide}. Back to the queue." >/dev/null
+          fi
+          if [ -n "$ticket" ]; then
+            gh api "repos/$REPO/issues/$ticket/labels" -f "labels[]=status:ready" >/dev/null
+            echo "restarted=$ticket" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Start the next ticket when nothing is in progress.
+  next:
+    needs: [owner-answer]
+    if: >-
+      always() && vars.AGENTS_ENABLED == 'true' && (
+        (github.event_name == 'schedule' && github.event.schedule == '17 * * * *') ||
+        github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' ||
+        (github.event_name == 'issues' && github.event.label.name == 'status:ready') ||
+        needs.owner-answer.outputs.restarted != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Pick and start
+        run: |
+          set -euo pipefail
+          issue=$(cargo xtask next --wip "${{ vars.AGENTS_WIP || '1' }}")
+          if [ -z "$issue" ]; then exit 0; fi
+          gh api -X DELETE "repos/$REPO/issues/$issue/labels/status:ready" >/dev/null || true
+          gh api "repos/$REPO/issues/$issue/labels" -f "labels[]=status:in-progress" >/dev/null
+          gh api "repos/$REPO/dispatches" -f event_type=agent-develop -F "client_payload[issue]=$issue" >/dev/null
+          echo "Started #$issue" >> "$GITHUB_STEP_SUMMARY"
+
+  # CI finished on a pull request: review it, or send it back to the developer.
+  after-ci:
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Route
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_BRANCH" in feature/*|claude/*) ;; *) exit 0 ;; esac
+          pr=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$HEAD_BRANCH" --jq '.[0].number // empty')
+          [ -n "$pr" ] || exit 0
+          labels=$(gh api "repos/$REPO/issues/$pr" --jq '[.labels[].name]')
+          if jq -e 'index("agent:paused")' <<<"$labels" >/dev/null; then exit 0; fi
+          # Only the latest commit counts.
+          latest=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
+          [ "$latest" = "$HEAD_SHA" ] || exit 0
+          if [ "$CONCLUSION" = success ]; then
+            gh api "repos/$REPO/dispatches" -f event_type=agent-review -F "client_payload[pr]=$pr" >/dev/null
+          else
+            gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$pr" \
+              -f "client_payload[reason]=CI failed: $RUN_URL" >/dev/null
+          fi
+
+  # The owner reviewed a pull request.
+  owner-review:
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && github.event_name == 'pull_request_review' &&
+      github.event.review.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Route
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          STATE: ${{ github.event.review.state }}
+          REVIEW_URL: ${{ github.event.review.html_url }}
+        run: |
+          set -euo pipefail
+          case "$STATE" in
+            approved) gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null ;;
+            changes_requested) gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
+                -f "client_payload[reason]=The owner requested changes: $REVIEW_URL" >/dev/null ;;
+          esac
+
+  docs-audit:
+    if: vars.AGENTS_ENABLED == 'true' && github.event_name == 'schedule' && github.event.schedule == '0 7 * * 1'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api "repos/$REPO/dispatches" -f event_type=docs-audit >/dev/null

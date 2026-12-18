@@ -9,6 +9,7 @@ use crate::github::Issue;
 use anyhow::{Context, Result, anyhow};
 use gherkin::{Feature, GherkinEnv, Scenario};
 use std::fmt;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Where a scenario is executed. See "Tests d'acceptation" in `docs/architecture.md`.
@@ -104,7 +105,37 @@ pub fn issue_number(path: &Path) -> Option<u64> {
     name.split('-').next()?.parse().ok()
 }
 
-/// A new feature file for an issue: its tags line, then its Gherkin.
+/// Keywords that start a scenario.
+pub const SCENARIO_KEYWORDS: &[&str] = &["Scenario:", "Scenario Outline:", "Scenario Template:", "Example:"];
+
+/// The acceptance criterion tag of the `index`-th scenario (from 1) of an issue: `ac-9.2`.
+#[must_use]
+pub fn ac_tag(issue: u64, index: usize) -> String {
+    format!("ac-{issue}.{index}")
+}
+
+/// Puts an `@ac-<issue>.<n>` line above each scenario, numbered in order.
+#[must_use]
+pub fn add_ac_tags(gherkin: &str, issue: u64) -> String {
+    let mut out = String::new();
+    let mut index = 0;
+    for line in gherkin.lines() {
+        let trimmed = line.trim_start();
+        if SCENARIO_KEYWORDS
+            .iter()
+            .any(|keyword| trimmed.starts_with(keyword))
+        {
+            index += 1;
+            let indent = &line[..line.len() - trimmed.len()];
+            let _ = writeln!(out, "{indent}@{}", ac_tag(issue, index));
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// A new feature file for an issue: its tags line, then its Gherkin with `@ac` tags.
 ///
 /// # Errors
 /// When the issue body has no Gherkin block.
@@ -118,7 +149,11 @@ pub fn render_feature(issue: &Issue) -> Result<String> {
     if let Some(priority) = issue.label_value("priority") {
         tags.push(format!("@{priority}"));
     }
-    Ok(format!("{}\n{gherkin}", tags.join(" ")))
+    Ok(format!(
+        "{}\n{}",
+        tags.join(" "),
+        add_ac_tags(&gherkin, issue.number)
+    ))
 }
 
 /// Every `.feature` file under `root`, sorted.
@@ -154,6 +189,8 @@ pub struct ExpectedScenario {
     pub layer: Option<Layer>,
     /// 1, or the number of `Examples` rows of a `Scenario Outline`.
     pub runs: usize,
+    /// Its acceptance criterion tag, `ac-<issue>.<n>`, if it has one.
+    pub ac: Option<String>,
 }
 
 /// Parses a feature file's text.
@@ -244,9 +281,37 @@ pub fn expected_scenarios(feature: &Feature) -> (Vec<ExpectedScenario>, Vec<Stri
             name: scenario.name.clone(),
             layer,
             runs: runs(scenario),
+            ac: scenario
+                .tags
+                .iter()
+                .map(|tag| tag.trim_start_matches('@'))
+                .find(|tag| tag.starts_with("ac-"))
+                .map(str::to_owned),
         });
     }
     (scenarios, problems)
+}
+
+/// Every scenario must carry `@ac-<issue>.<n>`, numbered in the order of the file.
+#[must_use]
+pub fn ac_problems(feature: &Feature, issue: u64) -> Vec<String> {
+    let mut all: Vec<&Scenario> = feature
+        .scenarios
+        .iter()
+        .chain(feature.rules.iter().flat_map(|rule| &rule.scenarios))
+        .collect();
+    all.sort_by_key(|scenario| scenario.position.line);
+    all.iter()
+        .enumerate()
+        .filter_map(|(i, scenario)| {
+            let expected = ac_tag(issue, i + 1);
+            let has = scenario
+                .tags
+                .iter()
+                .any(|tag| tag.trim_start_matches('@') == expected);
+            (!has).then(|| format!("scenario \"{}\" misses the tag @{expected}", scenario.name))
+        })
+        .collect()
 }
 
 /// Problems of one feature file compared with its issue. Empty when it is in step.
@@ -285,6 +350,7 @@ pub fn check_feature(path: &Path, text: &str, issue: &Issue) -> Vec<String> {
         Ok(feature) => {
             let (scenarios, layer_problems) = expected_scenarios(&feature);
             problems.extend(layer_problems);
+            problems.extend(ac_problems(&feature, issue.number));
             let in_manual_epic = path
                 .parent()
                 .and_then(Path::file_name)
@@ -348,14 +414,14 @@ mod tests {
         assert!(
             render_feature(&issue)
                 .unwrap()
-                .starts_with("@issue-12 @P0\nFeature: Open")
+                .starts_with("@issue-12 @P0\nFeature: Open\n\n  @ac-12.1\n  Scenario: Open a file")
         );
     }
 
     #[test]
     fn a_tagged_copy_of_the_issue_is_in_step() {
         let issue = issue(BODY);
-        let text = "@issue-12 @P0 @core\nFeature: Open\n\n  Scenario: Open a file\n    When I open \"notes.md\"\n    Then I see it\n";
+        let text = "@issue-12 @P0 @core\nFeature: Open\n\n  @ac-12.1\n  Scenario: Open a file\n    When I open \"notes.md\"\n    Then I see it\n";
         assert_eq!(
             check_feature(Path::new("features/files/12-x.feature"), text, &issue),
             Vec::<String>::new()
@@ -367,15 +433,16 @@ mod tests {
         let issue = issue(BODY);
         let text = "@issue-12\nFeature: Open\n\n  Scenario: Open a document\n    When I open \"notes.md\"\n    Then I see it\n";
         let problems = check_feature(Path::new("features/files/12-x.feature"), text, &issue);
-        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(problems[0].contains("differs from the Gherkin of issue #12"));
         assert!(problems[1].contains("no layer tag"));
+        assert!(problems[2].contains("misses the tag @ac-12.1"));
     }
 
     #[test]
     fn manual_is_only_allowed_in_packaging() {
         let issue = issue(BODY);
-        let text = "@issue-12 @manual\nFeature: Open\n\n  Scenario: Open a file\n    When I open \"notes.md\"\n    Then I see it\n";
+        let text = "@issue-12 @manual\nFeature: Open\n\n  @ac-12.1\n  Scenario: Open a file\n    When I open \"notes.md\"\n    Then I see it\n";
         assert_eq!(
             check_feature(Path::new("features/packaging/12-x.feature"), text, &issue).len(),
             0

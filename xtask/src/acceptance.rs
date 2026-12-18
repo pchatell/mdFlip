@@ -181,9 +181,14 @@ impl Gate {
                     .scenario
                     .layer
                     .map_or_else(|| "no layer".to_owned(), |l| l.to_string());
+                let ac = row
+                    .scenario
+                    .ac
+                    .as_deref()
+                    .map_or_else(String::new, |ac| format!("@{ac} "));
                 let _ = writeln!(
                     out,
-                    "- {}: \"{}\" ({layer}): {} of {} run(s) passed, {} failed or not run",
+                    "- {}: {ac}\"{}\" ({layer}): {} of {} run(s) passed, {} failed or not run",
                     row.file.display(),
                     row.scenario.name,
                     row.passed,

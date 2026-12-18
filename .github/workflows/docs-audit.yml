@@ -1,0 +1,43 @@
+# Weekly audit of the documentation against the code (docs/harness.md).
+# Started by harness.yml every Monday.
+name: Docs audit
+
+on:
+  repository_dispatch:
+    types: [docs-audit]
+
+permissions:
+  contents: read
+  issues: write
+  id-token: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  audit:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: >-
+            --model claude-sonnet-5-5 --max-turns 60
+            --allowedTools "Bash(gh:*),Bash(git:*),Bash(cargo xtask:*),Read,Glob,Grep"
+          prompt: |
+            You audit the MdFlip documentation. Read CLAUDE.md, then compare docs/architecture.md,
+            docs/harness.md, CONTRIBUTING.md and docs/adr/ with the code on develop.
+            List each statement that the code contradicts, or code that a document should describe
+            and does not (docs/doc-map.toml says which document covers which code).
+            If you find nothing, do nothing. Otherwise, if an open issue titled
+            "Realign the documentation with the code" exists, comment the new gaps on it. Else open
+            that issue in ${{ env.REPO }} (`gh api`) with the labels type:tech, epic:packaging,
+            priority:P1, size:S and status:ready, and a body with "## Goal", "## Acceptance criteria"
+            (a task list, one item per gap, with the document section and the code path) and
+            "## Out of scope". Do not change any file.

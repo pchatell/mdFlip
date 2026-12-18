@@ -1,0 +1,40 @@
+# Daily digest of the harness in a pinned issue (docs/harness.md). No LLM.
+name: Digest
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  REPO: ${{ github.repository }}
+  TITLE: "Harness digest"
+
+jobs:
+  digest:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Update the digest issue
+        run: |
+          set -euo pipefail
+          {
+            cargo xtask digest
+            echo
+            echo "_Updated $(date -u '+%Y-%m-%d %H:%M UTC')._"
+          } > digest.md
+          number=$(gh api "repos/$REPO/issues?state=open&labels=type:tech&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -z "$number" ]; then
+            gh api "repos/$REPO/issues" -f title="$TITLE" -F body=@digest.md -f "labels[]=type:tech" >/dev/null
+          else
+            gh api -X PATCH "repos/$REPO/issues/$number" -F body=@digest.md >/dev/null
+            gh api "repos/$REPO/issues/$number/comments" -f body="Digest updated." >/dev/null
+          fi
