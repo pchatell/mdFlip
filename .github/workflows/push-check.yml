@@ -1,0 +1,82 @@
+# Checks in a few seconds that AGENTS_PUSH_TOKEN can push a branch that changes a workflow,
+# and can push the branch kept by a failed developer run (docs/harness.md). No LLM.
+name: Push check
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Optional: id of a failed Agent develop run whose branch should be pushed"
+        required: false
+        default: ""
+      issue:
+        description: "Issue number of that run (needed with run_id)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  REPO: ${{ github.repository }}
+  PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # No stored credentials: only the token in the push URL is sent.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the token reaches the repository
+        run: |
+          set -euo pipefail
+          [ -n "$PUSH_TOKEN" ] || { echo "::error::The secret AGENTS_PUSH_TOKEN is empty or missing"; exit 1; }
+          code=$(curl -s -o repo.json -w '%{http_code}' -H "Authorization: Bearer $PUSH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO")
+          if [ "$code" != 200 ]; then
+            echo "::error::The token cannot read $REPO (HTTP $code): add this repository to the token"
+            exit 1
+          fi
+          # permissions here are the owner's role, not the token's: only the push below proves them.
+          echo "The token can read $(jq -r .full_name repo.json)."
+      - name: Push a throwaway branch that changes a workflow
+        run: |
+          set -euo pipefail
+          git config user.name "mdflip-harness"
+          git config user.email "mdflip-harness@users.noreply.github.com"
+          branch="harness/push-check-${GITHUB_RUN_ID}"
+          git switch -c "$branch"
+          echo "# push check ${GITHUB_RUN_ID}" >> .github/workflows/push-check.yml
+          git commit -qam "chore(harness): push check"
+          url="https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git"
+          if ! git push "$url" "$branch:$branch" 2> push.err; then
+            cat push.err
+            if grep -q "workflow" push.err; then
+              echo "::error::The token may not change workflows: give it Workflows read and write"
+            else
+              echo "::error::The push was refused: check the token's repository access and Contents permission"
+            fi
+            exit 1
+          fi
+          git push -q "$url" --delete "$branch"
+          echo "Push check passed: AGENTS_PUSH_TOKEN can push a branch that changes a workflow."
+      - name: Push the branch of a failed developer run
+        if: inputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::run_id and issue must be numbers"; exit 1; }
+          gh run download "$RUN_ID" -R "$REPO" -n "developer-work-$ISSUE" -D "$RUNNER_TEMP/work"
+          bundle="$RUNNER_TEMP/work/work.bundle"
+          branch=$(git bundle list-heads "$bundle" | awk '{print $2}' | sed -n "s#^refs/heads/##p" | grep "^feature/${ISSUE}-" | head -n1)
+          [ -n "$branch" ] || { echo "::error::No feature/${ISSUE}-* branch in the bundle"; exit 1; }
+          git fetch -q "$bundle" "refs/heads/$branch:refs/remotes/bundle/$branch"
+          git push "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "refs/remotes/bundle/$branch:refs/heads/$branch"
+          echo "Pushed $branch. Open its pull request into develop."
