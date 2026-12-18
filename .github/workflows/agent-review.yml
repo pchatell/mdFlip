@@ -33,9 +33,9 @@ jobs:
       - id: pr
         run: |
           set -euo pipefail
-          gh api "repos/$REPO/pulls/$PR" > pr.json
-          echo "head=$(jq -r .head.ref pr.json)" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -r .head.sha pr.json)" >> "$GITHUB_OUTPUT"
+          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          echo "head=$(jq -r .head.ref "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.pr.outputs.sha }}
@@ -47,7 +47,7 @@ jobs:
           PR_BRANCH: ${{ steps.pr.outputs.head }}
         run: |
           set -euo pipefail
-          PR_TITLE=$(jq -r .title pr.json)
+          PR_TITLE=$(jq -r .title "$RUNNER_TEMP/pr.json")
           export PR_TITLE
           cargo xtask risk --base origin/develop --json > risk.json
           cargo xtask risk --base origin/develop > risk.md
@@ -97,7 +97,7 @@ jobs:
           DETERMINISTIC: ${{ steps.risk.outputs.risk }}
         run: |
           set -euo pipefail
-          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body pr.json)" | head -1 | grep -oE '[0-9]+' || true)
+          issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
           must_fix=$(jq '[.findings[] | select(.severity == "must-fix")] | length' <<<"$VERDICT")
           if [ "$must_fix" -gt 0 ]; then
             jq -r '"The reviewer asks for these fixes:\n" + ([.findings[] | select(.severity == "must-fix") | "- \(.file // "")\(if .line then ":\(.line)" else "" end) \(.text)"] | join("\n"))' <<<"$VERDICT" > fixes.md
