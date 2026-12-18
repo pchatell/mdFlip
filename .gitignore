@@ -1,0 +1,8 @@
+/target/
+node_modules/
+dist/
+coverage/
+tests/acceptance-ui/.features-gen/
+test-results/
+playwright-report/
+.DS_Store

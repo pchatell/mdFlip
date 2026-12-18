@@ -1,0 +1,8 @@
+target/
+**/dist/
+**/coverage/
+tests/acceptance-ui/.features-gen/
+pnpm-lock.yaml
+*.md
+.claude/
+.github/ISSUE_TEMPLATE/

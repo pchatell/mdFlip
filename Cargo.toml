@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/domain",
+    "crates/application",
+    "crates/infrastructure",
+    "tests/acceptance-core",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/pchatell/mdFlip"
+rust-version = "1.85"
+
+[workspace.dependencies]
+mdflip-domain = { path = "crates/domain" }
+mdflip-application = { path = "crates/application" }
+mdflip-infrastructure = { path = "crates/infrastructure" }
+xtask = { path = "xtask" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+
+# Small, fast binaries: see "Performance et légèreté" in docs/architecture.md.
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

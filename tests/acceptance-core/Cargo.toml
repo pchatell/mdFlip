@@ -1,0 +1,25 @@
+[package]
+name = "acceptance-core"
+description = "Acceptance tests of the @core scenarios in features/, run by cucumber against the application layer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mdflip-domain.workspace = true
+mdflip-application.workspace = true
+mdflip-infrastructure.workspace = true
+xtask.workspace = true
+cucumber = { version = "0.23", features = ["output-json"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+tempfile = "3"
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "JS loaded at startup (Mermaid and the editor are loaded on demand)",
+    "path": "ui/dist/assets/*.js",
+    "limit": "150 kB",
+    "gzip": true
+  }
+]

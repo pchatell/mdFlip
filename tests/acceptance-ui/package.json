@@ -1,0 +1,12 @@
+{
+  "name": "acceptance-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bddgen && playwright test --pass-with-no-tests"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "playwright-bdd": "^10.0.0"
+  }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "mdflip-domain"
+description = "MdFlip domain: entities, value objects and business rules. Depends on nothing but std."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# No [dependencies] on purpose: `cargo xtask arch` fails if one is added.
+
+[lints]
+workspace = true

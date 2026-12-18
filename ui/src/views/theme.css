@@ -1,0 +1,16 @@
+/* Design tokens shared by every view. Light and dark themes arrive with epic "theme". */
+:root {
+  --reading-width: 46rem;
+  --font-text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-code: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+  --color-text: #24292f;
+  --color-background: #ffffff;
+}
+
+html,
+body {
+  margin: 0;
+  font-family: var(--font-text);
+  color: var(--color-text);
+  background: var(--color-background);
+}
