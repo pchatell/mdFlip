@@ -1,0 +1,55 @@
+# Detects stories whose Gherkin changed on GitHub without their feature file.
+name: Features sync
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  issues:
+    types: [edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: features-sync
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Compare feature files with their issues
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          cargo xtask features check 2> drift.txt
+          status=$?
+          cat drift.txt
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Open or update the drift issue
+        if: steps.check.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="Feature files out of step with their issues"
+          {
+            echo "\`cargo xtask features check\` found differences on \`${GITHUB_REF_NAME}\`."
+            echo
+            echo '```'
+            cat drift.txt
+            echo '```'
+            echo
+            echo "Update the issue or the feature file so that both say the same, in a feature/* branch."
+          } > body.md
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md --label type:tech
+          fi

@@ -1,0 +1,189 @@
+# Validates every pull request and every push to develop and main.
+# See "CI/CD GitHub Actions" in docs/architecture.md.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  conventions:
+    name: conventions
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: PR title follows Conventional Commits
+        uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Branch name follows git flow
+        env:
+          HEAD: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          case "$BASE" in
+            develop) pattern='^(feature|claude|dependabot|release|hotfix)/|^main$' ;;
+            main) pattern='^(release|hotfix)/' ;;
+            *) pattern='.*' ;;
+          esac
+          if ! [[ "$HEAD" =~ $pattern ]]; then
+            echo "::error::Branch '$HEAD' cannot target '$BASE' (expected $pattern). See CONTRIBUTING.md."
+            exit 1
+          fi
+
+  rust-lint:
+    name: rust-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Architecture rules
+        run: cargo xtask arch
+
+  ui-lint:
+    name: ui-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: ESLint, Prettier, svelte-check, dependency-cruiser
+        run: pnpm lint
+      - run: pnpm build
+      - name: Startup bundle budget
+        run: pnpm size
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-llvm-cov
+      - name: Rust unit tests
+        run: cargo nextest run --workspace --exclude acceptance-core --locked
+      - name: Coverage of domain and application (90 % lines)
+        run: |
+          cargo llvm-cov --package mdflip-domain --package mdflip-application --json --summary-only --output-path coverage.json
+          read -r count covered <<<"$(jq -r '.data[0].totals.lines | "\(.count) \(.covered)"' coverage.json)"
+          echo "Lines covered: $covered / $count"
+          if [ "$count" -gt 0 ] && [ $((covered * 100)) -lt $((count * 90)) ]; then
+            echo "::error::Line coverage of domain and application is below 90 %"
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: UI unit tests (90 % on ui/src/core)
+        run: pnpm test:unit
+
+  features-check:
+    name: features-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Feature files match their issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cargo xtask features check
+
+  acceptance-core:
+    name: acceptance-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: "@core scenarios (cucumber)"
+        run: cargo test --package acceptance-core --test acceptance --locked
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acceptance-core
+          path: target/acceptance/core.json
+          if-no-files-found: ignore
+
+  acceptance-ui:
+    name: acceptance-ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter acceptance-ui exec playwright install --with-deps chromium webkit
+      - name: "@ui scenarios (playwright-bdd, Chromium and WebKit)"
+        run: pnpm test:acceptance-ui
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acceptance-ui
+          path: target/acceptance/ui.json
+          if-no-files-found: ignore
+
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans sources
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm audit --audit-level high
+
+  acceptance-gate:
+    name: acceptance-gate
+    if: always()
+    needs: [acceptance-core, acceptance-ui]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: acceptance-*
+          path: target/acceptance
+          merge-multiple: true
+      - name: Every scenario of features/ passed in its runner
+        run: cargo xtask acceptance report --reports target/acceptance
+      - name: Acceptance runners succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "::error::An acceptance runner failed or was cancelled"
+          exit 1

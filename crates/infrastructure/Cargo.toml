@@ -1,0 +1,15 @@
+[package]
+name = "mdflip-infrastructure"
+description = "MdFlip infrastructure layer: adapters implementing the application ports."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mdflip-domain.workspace = true
+mdflip-application.workspace = true
+
+[lints]
+workspace = true

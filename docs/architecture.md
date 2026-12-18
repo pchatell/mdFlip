@@ -1,0 +1,144 @@
+# MdFlip architecture
+
+MdFlip is a Markdown viewer and editor for **Windows and Linux** (macOS is out of scope for now). It is a single repository: a Tauri 2 desktop app whose Rust backend follows a clean architecture, a layered TypeScript UI, and an acceptance test harness that runs every Gherkin scenario of the delivered stories in CI.
+
+Decisions are recorded in [`adr/`](adr/).
+
+## Principles
+
+- **Clean architecture enforced by the compiler.** Each Rust layer is its own crate; a dependency pointing outwards does not compile, and `cargo xtask arch` checks the rules.
+- **Business logic in Rust.** Markdown rendering (GFM), HTML sanitizing, code highlighting and document state live in Rust. The UI displays and relays.
+- **Every acceptance criterion is a test.** Each scenario of a delivered story runs in CI. A scenario that is unbound, pending or failing blocks the pull request.
+- **Light and fast.** Performance budgets are measured in CI and block like a failing test.
+
+## Stack
+
+| Need | Choice | Why |
+| --- | --- | --- |
+| Desktop shell | Tauri 2 + plugins `dialog`, `fs`, `opener`, `single-instance`, `window-state` | System webview, small installers (`.msi`, `.AppImage`, `.deb`), file association |
+| Markdown rendering | `comrak` (CommonMark + GFM) | Tables, task lists, strikethrough, autolinks, heading anchors |
+| HTML safety | `ammonia` | Removes `<script>` and dangerous attributes |
+| Code highlighting in preview | `syntect` through the `comrak` adapter | Rendered in Rust, so testable without a browser |
+| File watching | `notify` | Reload on external change |
+| UI | TypeScript + Vite + Svelte 5 | Compiled components, tiny runtime |
+| Editor | CodeMirror 6 + `@codemirror/lang-markdown` + a Mermaid mode | Highlighting, undo/redo, line numbers, search, smooth on 5,000 lines |
+| Diagrams | `mermaid` (JS) in the webview | Reference implementation, light and dark themes |
+| Package managers | `cargo`, `pnpm` | Lockfiles committed |
+
+## Repository layout
+
+```text
+mdflip/
+├── Cargo.toml                 # Cargo workspace
+├── package.json               # pnpm workspace (ui + UI acceptance tests)
+├── crates/
+│   ├── domain/                # entities and rules, no external dependency
+│   ├── application/           # use cases + ports (traits)
+│   └── infrastructure/        # adapters: files, rendering, settings, watching
+├── app/                       # src-tauri: IPC commands, wiring, plugins (with #8)
+├── ui/src/
+│   ├── core/                  # screen state and display rules, plain TypeScript
+│   ├── gateways/              # Tauri IPC behind interfaces
+│   └── views/                 # Svelte components, CodeMirror, Mermaid, CSS themes
+├── features/                  # .feature files copied from the issues, one folder per epic
+├── tests/
+│   ├── acceptance-core/       # cucumber (Rust) steps, application layer
+│   ├── acceptance-ui/         # playwright-bdd steps, UI with a mocked backend
+│   └── e2e/                   # WebdriverIO + tauri-driver on the built app (with #8)
+├── xtask/                     # tooling: features sync/check, acceptance gate, arch rules
+├── docs/                      # backlog, this document, ADRs
+└── .github/                   # issue and PR templates, workflows, dependabot
+```
+
+## Layers
+
+Dependencies always point to the domain: `app` → `infrastructure` → `application` → `domain`. The UI reaches the backend only through IPC commands that call use cases.
+
+| Layer | Contents | May depend on | Examples |
+| --- | --- | --- | --- |
+| `domain` | Entities, value objects, pure rules, domain errors | `std` only | `Document` (content, path, dirty state), `ViewMode`, `ThemePreference`, `RecentFiles` |
+| `application` | Use cases and ports (traits) | `domain` | `OpenDocument`, `SaveDocument`, `SaveAs`, `NewDocument`, `CloseDocument`, `RenderPreview`, `ToggleMode`, `ReloadOnExternalChange`; ports `FileStore`, `MarkdownRenderer`, `SettingsStore`, `FileWatcher`, `ExternalOpener` |
+| `infrastructure` | Port implementations | `application`, `domain`, crates.io | `StdFileStore`, `ComrakRenderer`, `JsonSettingsStore`, `NotifyWatcher` |
+| `app` (Tauri) | Composition root, IPC commands, native dialogs, menus, shortcuts, CLI arguments, single instance | all of the above | `#[tauri::command] open_document` |
+| `ui/core` | Screen state and display logic | nothing | current mode, dirty indicator, scroll position |
+| `ui/gateways` | Backend access behind interfaces | `ui/core` | `DocumentGateway` (real IPC or mock) |
+| `ui/views` | Svelte components, CodeMirror, Mermaid, CSS | `ui/core`, `ui/gateways` | toolbar, editor, preview, themes |
+
+Enforcement: `cargo xtask arch` (Rust crates), `dependency-cruiser` (`.dependency-cruiser.cjs`, UI). Mermaid renders in the webview: the backend emits `<pre class="mermaid">` blocks that the view turns into diagrams, and syntax errors are caught there.
+
+## Acceptance tests and 100 % coverage
+
+### From issues to feature files
+
+1. The issues are the source of truth for the Gherkin.
+2. When work on a story starts, `cargo xtask features sync 12` copies the ` ```gherkin ` block of issue #12 to `features/<epic>/12-<slug>.feature`, tagged `@issue-12 @P0`.
+3. The developer adds a layer tag to each scenario, or one for the whole feature: `@core`, `@ui`, `@e2e` or `@manual`. Tags stay in the repository and never go into the issue.
+4. `cargo xtask features check` compares each feature file with its issue, ignoring tags and comments. Any difference fails CI: fix the issue or the file, never one without the other.
+5. A feature file enters the repository in the pull request that implements its story, so everything in `features/` must pass.
+
+### Layers of execution
+
+| Tag | Runner | What it tests | Report |
+| --- | --- | --- | --- |
+| `@core` | `cucumber` (Rust) on the application layer, in-memory adapters, real renderer | Rules and observable results: content, errors, dirty state, rendered HTML | `target/acceptance/core.json` |
+| `@ui` | `playwright-bdd` on the Vite UI in Chromium and WebKit, Tauri IPC mocked | What the user sees and does in the window | `target/acceptance/ui.json` |
+| `@e2e` | WebdriverIO + `tauri-driver` on the built app, Linux under `xvfb` | Real integration with the system | `target/acceptance/e2e.json` |
+| `@manual` | Release checklist | System results no test can observe. Only allowed in `features/packaging/` | — |
+
+Pick the lowest layer that can observe the `Then`. Steps are written as domain sentences and reused across stories.
+
+### The gate
+
+- Each runner fails on undefined, pending or skipped steps.
+- `cargo xtask acceptance report` reads the runners' Cucumber JSON reports and checks that every scenario of `features/` (each `Examples` row counted) ran in the runner of its layer and passed. It writes a per-story summary to the job summary. The `acceptance-gate` job is required to merge.
+
+### Unit tests
+
+Domain and use cases are developed test-first (`cargo nextest`, `vitest`). Line coverage must stay at 90 % or more on `domain`, `application` and `ui/src/core`; this complements the 100 % acceptance rule.
+
+## Performance and lightness
+
+Each budget is measured in CI; exceeding it blocks the pull request.
+
+| Measure | Budget | Measured by |
+| --- | --- | --- |
+| Windows and Linux installer size | < 10 MB | `tauri build` artifacts |
+| JS loaded at startup (without Mermaid and the editor) | < 150 kB gzip | `size-limit` on the Vite build |
+| Open a 1,000-line file until the preview shows | < 500 ms | timed `@e2e` test |
+| Rust rendering of a 5,000-line file | < 20 ms | `criterion` benchmark of `ComrakRenderer` |
+| Preview ⇄ edit toggle | < 100 ms | timed `@ui` test |
+| Typing latency on 5,000 lines | < 16 ms | `@ui` test with the browser Performance API |
+
+How: system webview instead of a bundled Chromium; Mermaid imported only when a document has a `mermaid` block and CodeMirror only on the first switch to edit mode; `syntect` loaded from precompiled dumps in a background thread; rendered HTML cached while the text is unchanged; first document rendered before the window first paints; release profile with LTO, one codegen unit, `opt-level = "s"`, stripped symbols. Known limit: WebView2 runs its own processes, so idle memory on Windows is a few tens to a hundred MB.
+
+## Git flow
+
+| Branch | From | Into | Merge | Use |
+| --- | --- | --- | --- | --- |
+| `main` | — | — | — | Released versions, tagged `vX.Y.Z` |
+| `develop` | `main` | `release/*` | — | Integration, default branch |
+| `feature/<issue>-<slug>` | `develop` | `develop` | squash | One story or tech task |
+| `release/<x.y.z>` | `develop` | `main`, then `develop` | merge commit | Freeze, `@manual` checks, version, changelog |
+| `hotfix/<x.y.z>` | `main` | `main`, then `develop` | merge commit | Urgent fix of a release |
+
+Conventional Commits (checked on the PR title, which becomes the squash commit), one story per PR with `Closes #N`, SemVer (`0.x` until the MVP milestone closes). Branches created by Claude sessions are named `claude/...` and are treated as `feature/*`.
+
+## CI/CD (GitHub Actions)
+
+`ci.yml` runs on pull requests to `develop` and `main` and on pushes to them:
+
+| Job | Contents |
+| --- | --- |
+| `conventions` | PR title (Conventional Commits), branch name (git flow) |
+| `rust-lint` | `cargo fmt --check`, `clippy -D warnings` (pedantic), `cargo xtask arch` |
+| `ui-lint` | ESLint, Prettier, svelte-check, dependency-cruiser, build, startup bundle budget |
+| `unit` | `cargo nextest`, Rust coverage of domain and application, `vitest --coverage` |
+| `features-check` | `cargo xtask features check` against the issues |
+| `acceptance-core` | `@core` scenarios |
+| `acceptance-ui` | `@ui` scenarios, Chromium and WebKit |
+| `audit` | `cargo deny` (advisories, bans, sources), `pnpm audit` |
+| `acceptance-gate` | Merges the reports, enforces 100 % |
+
+Added with the desktop app (#8): `e2e` (Linux, `xvfb`, `tauri-driver`), `build` (Linux and Windows), `perf` (benchmarks and timings), and `release.yml` (installers on `release/*`, draft GitHub Release on `v*` tags).
+
+`features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.

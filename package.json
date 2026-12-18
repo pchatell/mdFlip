@@ -1,0 +1,32 @@
+{
+  "name": "mdflip",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint . && prettier --check . && pnpm --filter ui check && depcruise ui/src --config .dependency-cruiser.cjs",
+    "format": "prettier --write .",
+    "test:unit": "pnpm --filter ui test",
+    "test:acceptance-ui": "pnpm --filter acceptance-ui test",
+    "build": "pnpm --filter ui build",
+    "size": "size-limit"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@size-limit/file": "^14.3.0",
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "size-limit": "^14.3.0",
+    "svelte": "^5.61.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
