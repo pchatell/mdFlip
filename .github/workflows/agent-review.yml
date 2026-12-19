@@ -136,7 +136,7 @@ jobs:
           gh api "repos/$REPO/issues/$PR/comments" -F body=@ask.md >/dev/null
           gh api "repos/$REPO/pulls/$PR/requested_reviewers" -f "reviewers[]=$OWNER" >/dev/null 2>&1 || true
           # Assigned too, so it shows on github.com/issues/assigned with the other asks.
-          gh api "repos/$REPO/issues/$PR/assignees" -f "assignees[]=$OWNER" >/dev/null
+          gh api "repos/$REPO/issues/$PR/assignees" -f "assignees[]=$OWNER" >/dev/null 2>&1 || true
           if [ -n "$issue" ]; then
             gh api -X DELETE "repos/$REPO/issues/$issue/labels/status:in-review" >/dev/null 2>&1 || true
             gh api "repos/$REPO/issues/$issue/labels" -f "labels[]=status:needs-approval" >/dev/null
