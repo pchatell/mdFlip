@@ -1,7 +1,7 @@
 # The only way agents' pull requests reach develop (docs/harness.md). No LLM.
 # Merges when every required check passed and the pull request is low risk
 # (with AGENTS_AUTOMERGE=true) or approved by the owner on its latest commit.
-# Rulesets are not enforced on this private repository, so this gate is.
+# This gate enforces the merge rules; GitHub also requires resolved conversations.
 name: Merge gate
 
 on:
@@ -71,12 +71,37 @@ jobs:
             [ "$conclusion" = success ] || refuse "Check \`$check\` is $conclusion."
           done
 
+          # GitHub requires every conversation resolved. Reviewer findings never wait on the
+          # owner, except an owner-input one the owner has not answered yet.
+          # shellcheck disable=SC2016 # GraphQL variables, not shell ones
+          gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F number="$PR" -f query='
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                reviewThreads(first: 100) { nodes { id isResolved
+                  comments(first: 50) { nodes { author { login } body } } } } } } }' \
+          | jq --arg owner "$OWNER" '
+              def agent: test("^(github-actions|claude)(\\[bot\\])?$");
+              [.data.repository.pullRequest.reviewThreads.nodes[]
+               | select(.isResolved | not) | .comments.nodes as $c
+               | select(($c[0].author.login // "") | agent)
+               | {id, waiting: (($c[0].body | startswith("**owner-input**"))
+                   and ([$c[].author.login] | index($owner) == null))}]' > "$RUNNER_TEMP/threads.json"
+          waiting=$(jq '[.[] | select(.waiting)] | length' "$RUNNER_TEMP/threads.json")
+          [ "$waiting" -eq 0 ] || refuse "$waiting reviewer question(s) wait on the owner's answer in the review threads."
+          for thread in $(jq -r '.[].id' "$RUNNER_TEMP/threads.json"); do
+            # shellcheck disable=SC2016
+            gh api graphql -f id="$thread" -f query='
+              mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' >/dev/null
+          done
+
           title=$(jq -r .title "$RUNNER_TEMP/pr.json")
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
           message=""
           [ -n "$issue" ] && message=$(printf 'Closes #%s\n\nRefs: #%s' "$issue" "$issue")
-          gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$sha" \
-            -f commit_title="$title (#$PR)" -f commit_message="$message" >/dev/null
+          if ! gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$sha" \
+              -f commit_title="$title (#$PR)" -f commit_message="$message" >/dev/null 2>"$RUNNER_TEMP/merge.err"; then
+            refuse "GitHub refused the merge: $(tr '\n' ' ' < "$RUNNER_TEMP/merge.err")"
+          fi
           { echo "merged=true"; echo "issue=$issue"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
       - if: steps.merge.outputs.merged == 'true'
         uses: actions/checkout@v7

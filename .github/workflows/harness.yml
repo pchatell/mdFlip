@@ -64,6 +64,7 @@ jobs:
             ticket=$(grep -oE '#[0-9]+' <<<"$BODY" | head -1 | tr -d '#')
             gh api -X DELETE "repos/$REPO/issues/$ticket/labels/status:needs-decision" >/dev/null || true
             gh api "repos/$REPO/issues/$ticket/comments" -f body="The owner decided in #$NUMBER: ${COMMENT#/decide}. Back to the queue." >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/$NUMBER" -f state=closed -f state_reason=completed >/dev/null
           fi
           if [ -n "$ticket" ]; then
             gh api "repos/$REPO/issues/$ticket/labels" -f "labels[]=status:ready" >/dev/null
@@ -83,6 +84,49 @@ jobs:
       - env:
           PR: ${{ github.event.issue.number }}
         run: gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
+
+  # Whatever waits on the owner is assigned to them, with one mention: github.com/issues/assigned
+  # is their inbox. Unassigned once it no longer waits. Hourly, so a label set by any token counts.
+  owner-inbox:
+    needs: [owner-answer]
+    if: >-
+      always() && vars.AGENTS_ENABLED == 'true' && (
+        (github.event_name == 'schedule' && github.event.schedule == '17 * * * *') ||
+        github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' ||
+        github.event_name == 'issues' || github.event_name == 'issue_comment')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign and mention the owner
+        run: |
+          set -euo pipefail
+          marker="<!-- harness:owner-asked -->"
+          ask() {
+            local n=$1 text=$2
+            assigned=$(gh api "repos/$REPO/issues/$n" --jq "any(.assignees[]; .login == \"$OWNER\")")
+            [ "$assigned" = false ] || return 0
+            gh api "repos/$REPO/issues/$n/assignees" -f "assignees[]=$OWNER" >/dev/null
+            printf '%s\n@%s %s\n' "$marker" "$OWNER" "$text" > ask.md
+            gh api "repos/$REPO/issues/$n/comments" -F body=@ask.md >/dev/null
+          }
+          open_issues() {
+            gh api "repos/$REPO/issues?state=open&labels=$1&per_page=100" --jq '.[] | select(.pull_request | not) | .number'
+          }
+          for n in $(open_issues status:needs-clarification); do
+            ask "$n" "the analyst has a question on this story (see the comments above). Answer in a comment, or edit the issue: the ticket then goes back to the queue."
+          done
+          for n in $(open_issues type:decision); do
+            ask "$n" "a sizing decision is needed. Read the options and comment \`/decide <option>\`."
+          done
+          # No longer waiting: unassign, but only where the harness assigned.
+          for n in $(gh api "repos/$REPO/issues?state=open&assignee=$OWNER&per_page=100" --jq '.[]
+              | select(.pull_request | not)
+              | select([.labels[].name] | (index("status:needs-clarification") or index("type:decision")) | not)
+              | .number'); do
+            asked=$(gh api "repos/$REPO/issues/$n/comments?per_page=100" --jq "any(.[]; .body | contains(\"$marker\"))")
+            if [ "$asked" = true ]; then
+              gh api -X DELETE "repos/$REPO/issues/$n/assignees" -f "assignees[]=$OWNER" >/dev/null
+            fi
+          done
 
   # Start the next ticket when nothing is in progress.
   next:

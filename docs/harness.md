@@ -17,7 +17,7 @@ flowchart LR
     ci -- red --> fix[Fix run<br/>max 3]
     fix --> ci
     ci -- green --> review[xtask risk + Reviewer<br/>Sonnet 5.5]
-    review -- must-fix --> fix
+    review -- must-fix, suggestions --> fix
     review -- high --> approve{{Owner approves<br/>status:needs-approval}}
     approve -- changes requested --> fix
     approve --> merge[merge-gate<br/>squash into develop]
@@ -47,7 +47,9 @@ All agents read [CLAUDE.md](../CLAUDE.md). Models are set in `claude_args` of ea
 | Decision | A sizing choice, as listed in `CLAUDE.md` | A `type:decision` issue with options, recommendation and draft ADR, `status:needs-decision` on the ticket | Comments `/decide <option>` |
 | Approval | `risk:high` from `xtask risk` or the reviewer | A review request with the summary, the reasons and where to look | Approves (an approving review, or a `/approve` comment on the pull request), requests changes, or comments on lines; changes and comments go to the developer, who answers in each thread |
 
-CI failures, review findings and merge conflicts never reach the owner: the developer fixes them, at most 3 runs, then the ticket goes to `status:blocked` and shows in the digest. The reviewer reads the earlier threads first and does not raise again a point the owner answered. Approve the pull request rather than merging it by hand (GitHub refuses an approving review on a pull request opened under your own name, so comment `/approve` there): the merge gate squashes it, posts the traceability matrix and starts the next ticket.
+Everything that waits on the owner is assigned to them, with one mention that says what to answer: [github.com/issues/assigned](https://github.com/issues/assigned) is the owner's inbox. The hourly router run assigns clarification tickets and decision issues and unassigns them once answered; `/decide` closes the decision issue; the reviewer assigns the pull requests it asks the owner to approve. The daily digest mentions the owner only when something waits.
+
+CI failures, review findings and merge conflicts never reach the owner: the developer fixes them, at most 3 runs, then the ticket goes to `status:blocked` and shows in the digest. The developer also applies each reviewer suggestion or replies why not, and the harness resolves every reviewer thread the developer answered; the merge gate resolves the rest before merging, since GitHub requires resolved conversations. Only an `owner-input` finding, a question the owner alone can answer, waits on the owner: it is listed in the request for approval, and its thread stays open until the owner replies in it. The reviewer reads the earlier threads first and does not raise again a point the owner answered. Approve the pull request rather than merging it by hand (GitHub refuses an approving review on a pull request opened under your own name, so comment `/approve` there): the merge gate squashes it, posts the traceability matrix and starts the next ticket.
 
 ## Risk
 
@@ -81,8 +83,8 @@ The work item `#<n>` appears in the branch (`feature/<n>-<slug>`), every commit 
 | `agent-develop.yml` | `harness.yml` | Analyst, then developer; pushes the branch with `AGENTS_PUSH_TOKEN` |
 | `agent-open-pr.yml` | `agent-develop.yml` | Opens the pull request with a fresh Claude app token, since claude-code-action revokes its own when it ends |
 | `agent-review.yml` | Green CI | `xtask risk`, reviewer, labels `risk:*`, asks the owner or sends to the merge gate |
-| `agent-fix.yml` | Red CI, must-fix findings, merge conflict, owner's changes request or line comments | Developer fix run, counted except on the owner's line comments |
-| `merge-gate.yml` | Low risk, owner's approval | Checks, squash merge, traceability matrix, next ticket |
+| `agent-fix.yml` | Red CI, review findings, merge conflict, owner's changes request or line comments | Developer fix run, counted except on the owner's line comments and the suggestions-only run; resolves the reviewer threads the developer answered |
+| `merge-gate.yml` | Low risk, owner's approval | Checks, resolves the reviewer's threads, squash merge, traceability matrix, next ticket; says why in a comment when it does not merge |
 | `digest.yml` | Daily | Updates the "Harness digest" issue |
 | `docs-audit.yml` | Weekly | Documentation audit |
 

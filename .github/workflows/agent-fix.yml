@@ -21,12 +21,15 @@ permissions:
 env:
   PR: ${{ github.event.client_payload.pr }}
   REASON: ${{ github.event.client_payload.reason }}
-  # owner-comments: started by the owner's own comments, so not counted and may change nothing.
+  # owner-comments: started by the owner's own comments; suggestions: the reviewer's
+  # suggestions alone, once per pull request. Neither is counted, and both may change nothing.
   KIND: ${{ github.event.client_payload.kind }}
   REPO: ${{ github.repository }}
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   MARKER: "<!-- harness:fix-run -->"
   OWNER_MARKER: "<!-- harness:owner-run -->"
+  SUGGESTIONS_MARKER: "<!-- harness:suggestions-run -->"
+  OWNER: ${{ github.repository_owner }}
   MAX_FIX_RUNS: "3"
   CARGO_TERM_COLOR: always
 
@@ -48,6 +51,11 @@ jobs:
           fi
           if [ "$KIND" = owner-comments ]; then
             printf '%s\nRun on the owner'"'"'s comments.\n\n%s\n' "$OWNER_MARKER" "$REASON" > start.md
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@start.md >/dev/null
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$KIND" = suggestions ]; then
+            printf '%s\nRun on the reviewer'"'"'s suggestions.\n\n%s\n' "$SUGGESTIONS_MARKER" "$REASON" > start.md
             gh api "repos/$REPO/issues/$PR/comments" -F body=@start.md >/dev/null
             echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -107,8 +115,9 @@ jobs:
             Read the CI logs or review comments with `gh api` when you need more. Fix, check locally,
             commit with `type(scope): #${{ steps.pr.outputs.issue }} description` and the trailer
             `Refs: #${{ steps.pr.outputs.issue }}`, and reply in each review thread you address
-            (`gh api repos/${{ env.REPO }}/pulls/${{ env.PR }}/comments/<id>/replies`). DO NOT push:
-            the workflow does it.
+            (`gh api repos/${{ env.REPO }}/pulls/${{ env.PR }}/comments/<id>/replies`): what you changed,
+            or why you leave a suggestion out. The workflow resolves the reviewer's threads you replied to.
+            DO NOT push: the workflow does it.
       - name: Push
         if: steps.pr.outputs.go == 'true'
         env:
@@ -121,6 +130,11 @@ jobs:
               echo "No code change asked: the answers are in the review threads."
               exit 0
             fi
+            if [ "$KIND" = suggestions ]; then
+              # No new commit, so no new CI: start the review again, which moves the pull request on.
+              gh api "repos/$REPO/dispatches" -f event_type=agent-review -F "client_payload[pr]=$PR" >/dev/null
+              exit 0
+            fi
             gh api "repos/$REPO/issues/$PR/comments" -f body="The fix run made no commit." >/dev/null
             exit 1
           fi
@@ -128,3 +142,29 @@ jobs:
           # Claude app may not change workflow files. The empty extraheader drops the
           # GITHUB_TOKEN header that actions/checkout keeps, which git would send instead.
           git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
+      - name: Resolve the reviewer's threads the developer answered
+        if: steps.pr.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          # A reviewer thread with a reply from the developer is done; an owner-input one also
+          # needs the owner's answer. The owner's own threads are left to the owner.
+          # shellcheck disable=SC2016 # GraphQL variables, not shell ones
+          gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F number="$PR" -f query='
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                reviewThreads(first: 100) { nodes { id isResolved
+                  comments(first: 50) { nodes { author { login } body } } } } } } }' \
+          | jq -r --arg owner "$OWNER" '
+              def agent: test("^(github-actions|claude)(\\[bot\\])?$");
+              .data.repository.pullRequest.reviewThreads.nodes[]
+              | select(.isResolved | not) | .comments.nodes as $c
+              | select(($c | length) > 1 and (($c[0].author.login // "") | agent)
+                  and (($c[-1].author.login // "") | agent))
+              | select(($c[0].body | startswith("**owner-input**") | not)
+                  or ([$c[].author.login] | index($owner) != null))
+              | .id' \
+          | while read -r thread; do
+              # shellcheck disable=SC2016
+              gh api graphql -f id="$thread" -f query='
+                mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' >/dev/null
+            done
