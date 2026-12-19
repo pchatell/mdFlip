@@ -5,9 +5,11 @@
 //! `docs/architecture.md`.
 
 mod document;
+mod link;
 mod recent_files;
 mod settings;
 
 pub use document::{APP_NAME, Document, DocumentError, FileFilter, MARKDOWN_FILTER, file_name, window_title};
+pub use link::{EXTERNAL_SCHEMES, LinkTarget, resolve_link};
 pub use recent_files::RecentFiles;
 pub use settings::Settings;
