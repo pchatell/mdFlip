@@ -55,7 +55,7 @@ jobs:
               --jq '[.workflow_runs[].created_at] | min // empty')
             if [ -n "$pushed" ]; then
               approved=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
-                "any(.[]; .user.login == \"$OWNER\" and (.body | startswith(\"/approve\")) and .created_at > \"$pushed\")")
+                "any(.[]; .user.login == \"$OWNER\" and (.body | test(\"^/approve(\\\\s|$)\")) and .created_at > \"$pushed\")")
             fi
           fi
           low=$(jq 'index("risk:low") != null' <<<"$labels")

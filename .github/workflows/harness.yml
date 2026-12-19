@@ -77,7 +77,7 @@ jobs:
       vars.AGENTS_ENABLED == 'true' && github.event_name == 'issue_comment' &&
       github.event.issue.pull_request && github.event.issue.state == 'open' &&
       github.event.comment.user.login == github.repository_owner &&
-      startsWith(github.event.comment.body, '/approve')
+      (github.event.comment.body == '/approve' || startsWith(github.event.comment.body, '/approve '))
     runs-on: ubuntu-latest
     steps:
       - env:
