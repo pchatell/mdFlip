@@ -20,6 +20,36 @@ pub trait FilePicker {
     fn pick_file(&self, filter: &FileFilter) -> Option<PathBuf>;
 }
 
+/// HTML rendered from Markdown by a [`MarkdownRenderer`], already sanitized:
+/// safe to show in the window as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RenderedHtml(String);
+
+impl RenderedHtml {
+    /// Wraps HTML that the renderer has sanitized.
+    #[must_use]
+    pub fn new(html: impl Into<String>) -> Self {
+        Self(html.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+/// Turns Markdown into HTML for the preview.
+pub trait MarkdownRenderer {
+    /// The HTML of `markdown`, with every script and dangerous attribute
+    /// removed. Never fails: an empty text gives empty HTML.
+    fn render(&self, markdown: &str) -> RenderedHtml;
+}
+
 /// Keeps the reader's settings across restarts.
 pub trait SettingsStore {
     /// The saved settings, or the defaults when nothing usable is saved
@@ -49,6 +79,14 @@ impl std::error::Error for SettingsError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rendered_html_gives_back_its_text() {
+        let html = RenderedHtml::new("<p>a</p>");
+        assert_eq!(html.as_str(), "<p>a</p>");
+        assert_eq!(html.into_string(), "<p>a</p>");
+        assert_eq!(RenderedHtml::default().as_str(), "");
+    }
 
     #[test]
     fn a_settings_error_explains_itself() {

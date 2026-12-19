@@ -3,3 +3,4 @@
 mod dev_harness;
 mod files;
 mod harness;
+mod preview;
