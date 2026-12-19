@@ -8,6 +8,6 @@ mod open_document;
 mod ports;
 mod session;
 
-pub use open_document::{OpenDocument, OpenFailure};
+pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
 pub use ports::{FilePicker, FileStore};
 pub use session::Session;

@@ -28,6 +28,17 @@ impl fmt::Display for OpenFailure {
 
 impl std::error::Error for OpenFailure {}
 
+/// A document read by [`OpenDocument::choose_and_read`], not yet displayed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenDocument(Document);
+
+impl ChosenDocument {
+    /// Displays the document; returns it as now displayed.
+    pub fn show(self, session: &mut Session) -> &Document {
+        session.show(self.0)
+    }
+}
+
 /// Asks the user for a Markdown file, reads it and displays it.
 ///
 /// A failed read leaves the displayed document as it was.
@@ -50,11 +61,23 @@ impl<'a, P: FilePicker + ?Sized, S: FileStore + ?Sized> OpenDocument<'a, P, S> {
     /// [`OpenFailure`] when the chosen file cannot be read; the session is
     /// then unchanged.
     pub fn execute<'s>(&self, session: &'s mut Session) -> Result<Option<&'s Document>, OpenFailure> {
+        Ok(self.choose_and_read()?.map(|chosen| chosen.show(session)))
+    }
+
+    /// Asks the user for a file and reads it, without touching the session:
+    /// the caller then calls [`ChosenDocument::show`]. Lets a caller that shares the session
+    /// between threads hold its lock only around [`Session::show`], not
+    /// across the dialog. Returns `None` when the user cancels.
+    ///
+    /// # Errors
+    ///
+    /// [`OpenFailure`] when the chosen file cannot be read.
+    pub fn choose_and_read(&self) -> Result<Option<ChosenDocument>, OpenFailure> {
         let Some(path) = self.picker.pick_file(&MARKDOWN_FILTER) else {
             return Ok(None);
         };
         match self.store.read_to_string(&path) {
-            Ok(content) => Ok(Some(session.show(Document::new(path, content)))),
+            Ok(content) => Ok(Some(ChosenDocument(Document::new(path, content)))),
             Err(error) => Err(OpenFailure { path, error }),
         }
     }
@@ -167,6 +190,28 @@ mod tests {
             );
             assert_eq!(session.window_title(), "previous.md - MdFlip");
         }
+    }
+
+    #[test]
+    fn choose_and_read_leaves_the_session_until_shown() {
+        let picker = FakePicker::choosing("/docs/notes.md");
+        let store = FakeStore::default().with("/docs/notes.md", Ok("# Notes"));
+        let mut session = previous();
+
+        let chosen = OpenDocument::new(&picker, &store)
+            .choose_and_read()
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.current().unwrap().content(), "previous");
+
+        assert_eq!(
+            chosen.show(&mut session),
+            &Document::new("/docs/notes.md", "# Notes")
+        );
+        assert_eq!(session.window_title(), "notes.md - MdFlip");
+        let cancelling = FakePicker::default();
+        let cancelled = OpenDocument::new(&cancelling, &store).choose_and_read();
+        assert_eq!(cancelled, Ok(None));
     }
 
     #[test]

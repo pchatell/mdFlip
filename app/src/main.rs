@@ -25,6 +25,7 @@ fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Session::new()))
+        .manage(commands::OpenDialogGuard::default())
         .invoke_handler(tauri::generate_handler![commands::open_document])
         .run(tauri::generate_context!())
 }
