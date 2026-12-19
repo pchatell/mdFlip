@@ -4,13 +4,13 @@ The visual reference for MdFlip: reading column, typography, colours, spacing an
 
 The spirit is Typora's default look: the document is the interface. One calm column of text, generous white space, quiet colours, no visible chrome beyond what is needed right now.
 
-All sizes are in `rem` against a root of 16 px, so the guide also gives pixel values for tests. Every value below exists as a CSS custom property in `ui/src/views/theme.css` (section [Tokens](#tokens)).
+All sizes are in `rem` against a root of 16 px, so the guide also gives pixel values for tests. Every colour and font value below becomes a CSS custom property in `ui/src/views/theme.css` when story #32 is developed (section [Tokens](#tokens)).
 
 ## Principles
 
 1. **Content first.** Nothing on screen competes with the text. Controls are small, muted and few.
 2. **One reading column.** Text never spans the whole window, and never forces horizontal scrolling of the page.
-3. **Hierarchy through size and weight, not colour.** One accent colour, used for links and focus only.
+3. **Hierarchy through size and weight, not colour.** One accent colour, used only for links, focus, the caret and checkboxes.
 4. **System fonts only.** No font file is shipped and none is fetched: the CSP allows only `'self'`, and bundling a font is a size and licensing choice that needs its own decision.
 5. **Readable for everyone.** Every text colour meets WCAG AA (4.5:1) on its background, checked in [Colours](#colours).
 
