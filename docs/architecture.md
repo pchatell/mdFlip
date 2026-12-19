@@ -15,12 +15,12 @@ Decisions are recorded in [`adr/`](adr/).
 
 | Need | Choice | Why |
 | --- | --- | --- |
-| Desktop shell | Tauri 2 + plugins `dialog`, `fs`, `opener`, `single-instance`, `window-state` | System webview, small installers (`.msi`, `.AppImage`, `.deb`), file association |
+| Desktop shell | Tauri 2 + plugins `dialog` (in use, from Rust only), `fs`, `opener`, `single-instance`, `window-state` | System webview, small installers (`.msi`, `.AppImage`, `.deb`), file association |
 | Markdown rendering | `comrak` (CommonMark + GFM) | Tables, task lists, strikethrough, autolinks, heading anchors |
 | HTML safety | `ammonia` | Removes `<script>` and dangerous attributes |
 | Code highlighting in preview | `syntect` through the `comrak` adapter | Rendered in Rust, so testable without a browser |
 | File watching | `notify` | Reload on external change |
-| UI | TypeScript + Vite + Svelte 5 | Compiled components, tiny runtime |
+| UI | TypeScript + Vite + Svelte 5, `@tauri-apps/api` (`invoke` only) | Compiled components, tiny runtime |
 | Editor | CodeMirror 6 + `@codemirror/lang-markdown` + a Mermaid mode | Highlighting, undo/redo, line numbers, search, smooth on 5,000 lines |
 | Diagrams | `mermaid` (JS) in the webview | Reference implementation, light and dark themes |
 | Package managers | `cargo`, `pnpm` | Lockfiles committed |
@@ -65,7 +65,9 @@ Dependencies always point to the domain: `app` → `infrastructure` → `applica
 | `ui/gateways` | Backend access behind interfaces | `ui/core` | `DocumentGateway` (real IPC or mock) |
 | `ui/views` | Svelte components, CodeMirror, Mermaid, CSS | `ui/core`, `ui/gateways` | toolbar, editor, preview, themes |
 
-IPC commands: none yet. The `app` crate (binary `mdflip`) opens the `main` window titled MdFlip; its only capability, `default`, grants no permission, and the CSP allows only the app's own resources (`default-src 'self'`, no inline script or style, no global `__TAURI__`). Every new command, plugin, permission or CSP source is a sizing decision (`CLAUDE.md`).
+IPC commands (ADR 0007): `open_document()`, which opens the native dialog filtered on Markdown (`md`, `markdown`), reads the chosen file through `OpenDocument`, sets the window title to `<file name> - MdFlip`, and returns `{ path, fileName, content }`, `null` when cancelled or when a dialog is already open, or the error `{ kind: "NotFound" | "CannotRead" | "NotUtf8", fileName }`. A failed open leaves the displayed document unchanged. The session lock is held only to show the document read, never across the dialog. The `app` crate (binary `mdflip`) opens the `main` window titled MdFlip and registers `tauri-plugin-dialog`, driven from Rust only (`DialogPicker`, an adapter of the `FilePicker` port). Its only capability, `default`, grants no permission, and the CSP allows only the app's own resources (`default-src 'self'`, no inline script or style, no global `__TAURI__`). Every new command, plugin, permission or CSP source is a sizing decision (`CLAUDE.md`).
+
+Delivered so far: `domain` has `Document`, `DocumentError`, `MARKDOWN_FILTER` and the `window_title` rule; `application` has the `Session` (document displayed), the `OpenDocument` use case and the ports `FileStore` and `FilePicker`; `infrastructure` has `StdFileStore`; `ui/src/core` has the document screen rules (`afterOpen`, `errorMessage`), and `ui/src/gateways` the `DocumentGateway` over `open_document`.
 
 Enforcement: `cargo xtask arch` (Rust crates, including `app`), `dependency-cruiser` (`.dependency-cruiser.cjs`, UI). Mermaid renders in the webview: the backend emits `<pre class="mermaid">` blocks that the view turns into diagrams, and syntax errors are caught there.
 
@@ -162,6 +164,7 @@ Durable knowledge found during development or review: constraints, traps, reason
 - Linux installers are `.deb` only: a Tauri AppImage bundles WebKitGTK and cannot meet the 10 MB budget (#8).
 - `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
 - A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
+- A synchronous Tauri command runs on the main thread, where the blocking native dialog would deadlock the event loop: `open_document` is `async` so that it runs on a worker thread. `@ui` tests mock the backend by installing `window.__TAURI_INTERNALS__` before the page loads (`tests/acceptance-ui/support/mock-backend.ts`), so the real gateway code runs (#9).
 
 ## Generated reference
 
@@ -175,7 +178,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | `crates/domain` | `mdflip-domain` | none | MdFlip domain: entities, value objects and business rules. Depends on nothing but std. |
 | `crates/application` | `mdflip-application` | `mdflip-domain` | MdFlip application layer: use cases and the ports (traits) they need. |
 | `crates/infrastructure` | `mdflip-infrastructure` | `mdflip-application`, `mdflip-domain` | MdFlip infrastructure layer: adapters implementing the application ports. |
-| `app` | `mdflip` | none | MdFlip desktop app: composition root, IPC commands and Tauri wiring. |
+| `app` | `mdflip` | `mdflip-application`, `mdflip-domain`, `mdflip-infrastructure` | MdFlip desktop app: composition root, IPC commands and Tauri wiring. |
 | `tests/acceptance-core` | `acceptance-core` | `mdflip-application`, `mdflip-domain`, `mdflip-infrastructure`, `xtask` | Acceptance tests of the @core scenarios in features/, run by cucumber against the application layer. |
 | `xtask` | `xtask` | none | MdFlip project tooling: feature files, acceptance gate, architecture rules and the automated development harness. |
 <!-- /generated:crates -->
@@ -185,6 +188,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 <!-- generated:features -->
 | Issue | Feature | Scenarios | Layers |
 | --- | --- | --- | --- |
+| #9 | Open a Markdown file from disk | 4 | @core @ui |
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
 | #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
