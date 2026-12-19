@@ -16,8 +16,8 @@ Decisions are recorded in [`adr/`](adr/).
 | Need | Choice | Why |
 | --- | --- | --- |
 | Desktop shell | Tauri 2 + plugins `dialog` (in use, from Rust only), `fs`, `opener`, `single-instance`, `window-state` | System webview, small installers (`.msi`, `.AppImage`, `.deb`), file association |
-| Markdown rendering | `comrak` (CommonMark + GFM) | Tables, task lists, strikethrough, autolinks, heading anchors |
-| HTML safety | `ammonia` | Removes `<script>` and dangerous attributes |
+| Markdown rendering | `comrak` 1.x, no default features (CommonMark in use; GFM with its story, ADR 0009) | Tables, task lists, strikethrough, autolinks, heading anchors |
+| HTML safety | `ammonia` 4.x, default allow-list (ADR 0009) | Removes `<script>` and dangerous attributes |
 | Code highlighting in preview | `syntect` through the `comrak` adapter | Rendered in Rust, so testable without a browser |
 | File watching | `notify` | Reload on external change |
 | UI | TypeScript + Vite + Svelte 5, `@tauri-apps/api` (`invoke` only) | Compiled components, tiny runtime |
@@ -26,6 +26,7 @@ Decisions are recorded in [`adr/`](adr/).
 | Settings file | `serde` + `serde_json` in `infrastructure` (ADR 0008) | Already pulled by Tauri; one versioned `settings.json` |
 | Package managers | `cargo`, `pnpm` | Lockfiles committed |
 | Desktop build | `@tauri-apps/cli` (`pnpm tauri build`) | Embeds `ui/dist`, bundles `.deb` and `.msi` |
+| Benchmarks | `criterion` 0.8 (dev only, ADR 0009) | Statistics-driven timing of the rendering budget |
 
 ## Repository layout
 
@@ -66,9 +67,9 @@ Dependencies always point to the domain: `app` → `infrastructure` → `applica
 | `ui/gateways` | Backend access behind interfaces | `ui/core` | `DocumentGateway` (real IPC or mock) |
 | `ui/views` | Svelte components, CodeMirror, Mermaid, CSS | `ui/core`, `ui/gateways` | toolbar, editor, preview, themes |
 
-IPC commands (ADR 0007): `open_document()`, which opens the native dialog filtered on Markdown (`md`, `markdown`), reads the chosen file through `OpenDocument`, sets the window title to `<file name> - MdFlip`, and returns `{ path, fileName, content }`, `null` when cancelled or when a dialog is already open, or the error `{ kind: "NotFound" | "CannotRead" | "NotUtf8", fileName }`. A failed open leaves the displayed document unchanged. The session lock is held only to show the document read, never across the dialog. The `app` crate (binary `mdflip`) opens the `main` window titled MdFlip and registers `tauri-plugin-dialog`, driven from Rust only (`DialogPicker`, an adapter of the `FilePicker` port). Its only capability, `default`, grants no permission, and the CSP allows only the app's own resources (`default-src 'self'`, no inline script or style, no global `__TAURI__`). `open_document()` also records the file in the recent files. ADR 0008 adds `list_recent_files()`, which returns the recently opened files as absolute paths, newest first (10 at most), and `open_recent_file(path)`, which reopens one of them like `open_document` and returns `{ path, fileName, content }` or the error `{ kind, fileName, path }`. It reads only a path of the list (any other is `NotFound`), and removes a file that no longer exists. The list lives in `settings.json` in the app config folder (`{ "version": 1, "recent_files": [...] }`). Every new command, plugin, permission or CSP source is a sizing decision (`CLAUDE.md`).
+IPC commands (ADR 0007): `open_document()`, which opens the native dialog filtered on Markdown (`md`, `markdown`), reads the chosen file through `OpenDocument`, renders it through `RenderPreview` (ADR 0009), sets the window title to `<file name> - MdFlip`, and returns `{ path, fileName, content, html }`, where `html` is the sanitized rendering the preview shows, `null` when cancelled or when a dialog is already open, or the error `{ kind: "NotFound" | "CannotRead" | "NotUtf8", fileName }`. A failed open leaves the displayed document unchanged. The session lock is held only to show the document read, never across the dialog. The `app` crate (binary `mdflip`) opens the `main` window titled MdFlip and registers `tauri-plugin-dialog`, driven from Rust only (`DialogPicker`, an adapter of the `FilePicker` port). Its only capability, `default`, grants no permission, and the CSP allows only the app's own resources (`default-src 'self'`, no inline script or style, no global `__TAURI__`). `open_document()` also records the file in the recent files. ADR 0008 adds `list_recent_files()`, which returns the recently opened files as absolute paths, newest first (10 at most), and `open_recent_file(path)`, which reopens one of them like `open_document` and returns `{ path, fileName, content, html }` or the error `{ kind, fileName, path }`. It reads only a path of the list (any other is `NotFound`), and removes a file that no longer exists. The list lives in `settings.json` in the app config folder (`{ "version": 1, "recent_files": [...] }`). Every new command, plugin, permission or CSP source is a sizing decision (`CLAUDE.md`).
 
-Delivered so far: `domain` has `Document`, `DocumentError`, `MARKDOWN_FILTER`, the `window_title` rule, `RecentFiles` and `Settings`; `application` has the `Session` (document displayed), the use cases `OpenDocument`, `ListRecentFiles`, `RecordRecentFile` and `OpenRecentFile`, and the ports `FileStore`, `FilePicker` and `SettingsStore`; `infrastructure` has `StdFileStore` and `JsonSettingsStore`; `ui/src/core` has the document screen rules (`afterOpen`, `errorMessage`) and the recent files rules (`toRecentFiles`, `afterRecentOpen`), `ui/src/gateways` the `DocumentGateway` over the three commands, and `ui/src/views` the Recent files toolbar menu.
+Delivered so far: `domain` has `Document`, `DocumentError`, `MARKDOWN_FILTER`, the `window_title` rule, `RecentFiles` and `Settings`; `application` has the `Session` (document displayed), the use cases `OpenDocument`, `ListRecentFiles`, `RecordRecentFile`, `OpenRecentFile` and `RenderPreview`, and the ports `FileStore`, `FilePicker`, `SettingsStore` and `MarkdownRenderer` (with `RenderedHtml`); `infrastructure` has `StdFileStore`, `JsonSettingsStore` and `ComrakRenderer`; `ui/src/core` has the document screen rules (`afterOpen`, `errorMessage`) and the recent files rules (`toRecentFiles`, `afterRecentOpen`), `ui/src/gateways` the `DocumentGateway` over the three commands, and `ui/src/views` the preview of the opened document and the Recent files toolbar menu.
 
 Enforcement: `cargo xtask arch` (Rust crates, including `app`), `dependency-cruiser` (`.dependency-cruiser.cjs`, UI). Mermaid renders in the webview: the backend emits `<pre class="mermaid">` blocks that the view turns into diagrams, and syntax errors are caught there.
 
@@ -111,7 +112,7 @@ Each budget is measured in CI; exceeding it blocks the pull request.
 | Windows and Linux installer size | < 10 MB | `tauri build` artifacts, `build` CI job |
 | JS loaded at startup (without Mermaid and the editor) | < 150 kB gzip | `size-limit` on the Vite build |
 | Open a 1,000-line file until the preview shows | < 500 ms | timed `@e2e` test |
-| Rust rendering of a 5,000-line file | < 20 ms | `criterion` benchmark of `ComrakRenderer` |
+| Rust rendering of a 5,000-line file | < 20 ms | `criterion` benchmark of `ComrakRenderer` (`cargo bench -p mdflip-infrastructure --bench render`; about 8 ms when measured for #18) |
 | Preview ⇄ edit toggle | < 100 ms | timed `@ui` test |
 | Typing latency on 5,000 lines | < 16 ms | `@ui` test with the browser Performance API |
 
@@ -151,7 +152,7 @@ Conventional Commits with the work item first in the description (`feat(files): 
 
 `release.yml` runs on the `vX.Y.Z` tags (ADR 0008): it checks that the tagged commit is on `main` and that the tag matches the workspace version, builds the `.deb` on Linux and the `.msi` on Windows with the installer size budget, checks that the `.msi` carries the pinned upgrade code, and attaches them to a draft GitHub Release (a rerun never touches a published release). The owner runs the `@manual` scenarios of [release-checklist.md](release-checklist.md) on the draft, then publishes it. Installers are unsigned and there is no auto-update.
 
-Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the first timed `@e2e` test).
+Still to come: `perf` (benchmarks and timings: it will run the `ComrakRenderer` benchmark, which exists, and the first timed `@e2e` test).
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
 
@@ -169,6 +170,7 @@ Durable knowledge found during development or review: constraints, traps, reason
 - `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
 - A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
 - `JsonSettingsStore` loads the file again at every use case, so the app keeps no copy of the settings in memory; the `SettingsState` lock in `app` makes each load-change-save atomic between commands. An open records its file while it still holds the session lock (lock order: session, then settings), so the newest recent file is always the displayed document. `open_recent_file` takes a path from the webview, so `OpenRecentFile` reads only paths already in the list (#16).
+- The preview injects backend HTML with `{@html}`: only the `html` field of the open payload, which `ComrakRenderer` sanitized with `ammonia`. `comrak` already drops raw HTML (its `unsafe` option is off), `ammonia` removes scripts, `on*` attributes and `javascript:` links from what is left, and the CSP forbids inline scripts: three barriers. The `@ui` mock backend therefore returns the HTML the real renderer gives, written by hand in the steps (#18).
 - A synchronous Tauri command runs on the main thread, where the blocking native dialog would deadlock the event loop: `open_document` is `async` so that it runs on a worker thread. `@ui` tests mock the backend by installing `window.__TAURI_INTERNALS__` before the page loads (`tests/acceptance-ui/support/mock-backend.ts`), so the real gateway code runs (#9).
 
 ## Generated reference
@@ -199,4 +201,5 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
 | #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
+| #18 | Render a Markdown file on open | 4 | @core @ui |
 <!-- /generated:features -->
