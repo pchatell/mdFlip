@@ -219,19 +219,23 @@ fn read_recent(
 
 /// Displays a document read from disk: puts it in the session, records it
 /// in the recent files and sets the window title.
+///
+/// The file is recorded while the session lock is still held, so that two
+/// near-simultaneous opens record their files in the order they are shown:
+/// the newest recent file is always the displayed document. Lock order is
+/// session, then settings; no command takes them the other way round.
 fn show(
     window: &WebviewWindow,
     session: &Mutex<Session>,
     settings: &SettingsState,
     chosen: ChosenDocument,
 ) -> OpenedDocument {
-    let (opened, path, title) = {
+    let (opened, title) = {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
         let document = chosen.show(&mut session);
-        let path = document.path().to_path_buf();
-        (OpenedDocument::from(document), path, session.window_title())
+        record(&**settings.lock(), document.path());
+        (OpenedDocument::from(document), session.window_title())
     };
-    record(&**settings.lock(), &path);
     if let Err(error) = window.set_title(&title) {
         eprintln!("MdFlip: cannot set the window title: {error}");
     }

@@ -165,7 +165,7 @@ Durable knowledge found during development or review: constraints, traps, reason
 - Linux installers are `.deb` only: a Tauri AppImage bundles WebKitGTK and cannot meet the 10 MB budget (#8).
 - `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
 - A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
-- `JsonSettingsStore` loads the file again at every use case, so the app keeps no copy of the settings in memory; the `SettingsState` lock in `app` makes each load-change-save atomic between commands. `open_recent_file` takes a path from the webview, so `OpenRecentFile` reads only paths already in the list (#16).
+- `JsonSettingsStore` loads the file again at every use case, so the app keeps no copy of the settings in memory; the `SettingsState` lock in `app` makes each load-change-save atomic between commands. An open records its file while it still holds the session lock (lock order: session, then settings), so the newest recent file is always the displayed document. `open_recent_file` takes a path from the webview, so `OpenRecentFile` reads only paths already in the list (#16).
 - A synchronous Tauri command runs on the main thread, where the blocking native dialog would deadlock the event loop: `open_document` is `async` so that it runs on a worker thread. `@ui` tests mock the backend by installing `window.__TAURI_INTERNALS__` before the page loads (`tests/acceptance-ui/support/mock-backend.ts`), so the real gateway code runs (#9).
 
 ## Generated reference
