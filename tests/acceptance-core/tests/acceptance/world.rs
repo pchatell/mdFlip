@@ -19,6 +19,7 @@ pub struct AcceptanceWorld {
     pub harness: HarnessState,
     pub dev: DevHarnessState,
     pub files: FilesState,
+    pub preview: PreviewState,
 }
 
 /// State of the repository-foundation scenarios (issue #37).
@@ -60,6 +61,13 @@ pub struct FilesState {
     pub recent: Option<Vec<String>>,
 }
 
+/// State of the `preview` epic scenarios (issue #18).
+#[derive(Debug, Default)]
+pub struct PreviewState {
+    /// Result of the last open: the HTML shown, or the failure message.
+    pub html: Option<Result<String, String>>,
+}
+
 impl AcceptanceWorld {
     fn new() -> Self {
         Self {
@@ -67,6 +75,7 @@ impl AcceptanceWorld {
             harness: HarnessState::default(),
             dev: DevHarnessState::default(),
             files: FilesState::default(),
+            preview: PreviewState::default(),
         }
     }
 }

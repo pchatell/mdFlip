@@ -37,6 +37,12 @@ impl ChosenDocument {
         Self(document)
     }
 
+    /// The document read, to render it before it is displayed.
+    #[must_use]
+    pub fn document(&self) -> &Document {
+        &self.0
+    }
+
     /// Displays the document; returns it as now displayed.
     pub fn show(self, session: &mut Session) -> &Document {
         session.show(self.0)
@@ -207,6 +213,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(session.current().unwrap().content(), "previous");
+        assert_eq!(chosen.document().content(), "# Notes");
 
         assert_eq!(
             chosen.show(&mut session),

@@ -1,7 +1,7 @@
 /**
  * The document screen: what is displayed after opening a file, and the
  * message shown when a file cannot be opened. Payloads follow the
- * `open_document` IPC contract (ADR 0007).
+ * `open_document` IPC contract (ADR 0007, ADR 0009).
  */
 
 /** A document the backend opened. */
@@ -9,6 +9,11 @@ export interface OpenedDocument {
   path: string;
   fileName: string;
   content: string;
+  /**
+   * The rendering of `content`, sanitized by the backend: a document opens
+   * in preview mode and shows this HTML, not the source text.
+   */
+  html: string;
 }
 
 export type OpenErrorKind = "NotFound" | "CannotRead" | "NotUtf8";

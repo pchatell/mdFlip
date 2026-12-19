@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { afterOpen, emptyScreen, errorMessage, toOpenError, type Screen } from "./document";
 
-const notes = { path: "/docs/notes.md", fileName: "notes.md", content: "# Notes" };
+const notes = {
+  path: "/docs/notes.md",
+  fileName: "notes.md",
+  content: "# Notes",
+  html: "<h1>Notes</h1>\n",
+};
 const showingNotes: Screen = { document: notes, error: null };
 
 describe("afterOpen", () => {

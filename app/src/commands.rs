@@ -1,36 +1,39 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
-//! Contract decided in #60 (ADR 0007) and #56 (ADR 0008). Payloads are
-//! camelCase JSON.
+//! Contract decided in #60 (ADR 0007), #56 (ADR 0008) and #68 (ADR 0009).
+//! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
 use mdflip_application::{
     ChosenDocument, ListRecentFiles, OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure,
-    RecordRecentFile, Session, SettingsError, SettingsStore,
+    RecordRecentFile, RenderPreview, RenderedHtml, Session, SettingsError, SettingsStore,
 };
 use mdflip_domain::{Document, DocumentError, Settings};
-use mdflip_infrastructure::StdFileStore;
+use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{State, WebviewWindow};
 
-/// A document the user opened.
+/// A document the user opened, with its preview.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDocument {
     pub path: String,
     pub file_name: String,
     pub content: String,
+    /// The sanitized rendering of `content`, the only HTML the UI injects.
+    pub html: String,
 }
 
-impl From<&Document> for OpenedDocument {
-    fn from(document: &Document) -> Self {
+impl OpenedDocument {
+    fn new(document: &Document, html: RenderedHtml) -> Self {
         Self {
             path: document.path().display().to_string(),
             file_name: document.file_name(),
             content: document.content().to_owned(),
+            html: html.into_string(),
         }
     }
 }
@@ -145,7 +148,7 @@ impl Drop for OpenDialogToken<'_> {
 }
 
 /// `open_document()`: shows the native open dialog filtered on Markdown,
-/// reads the chosen file, records it in the recent files and sets the
+/// reads and renders the chosen file, records it in the recent files and sets the
 /// window title. Resolves to `null` when
 /// the dialog is cancelled, or when a dialog is already open. On failure the
 /// displayed document is unchanged.
@@ -192,8 +195,8 @@ fn recent_paths(store: &(impl SettingsStore + ?Sized)) -> Vec<String> {
         .collect()
 }
 
-/// `open_recent_file(path)`: reopens a file of the recent files list and
-/// sets the window title. Only a listed path is read. A file that no longer
+/// `open_recent_file(path)`: reopens a file of the recent files list,
+/// renders it and sets the window title. Only a listed path is read. A file that no longer
 /// exists is removed from the list and reported as `NotFound`; on any
 /// failure the displayed document is unchanged.
 #[tauri::command]
@@ -217,8 +220,10 @@ fn read_recent(
     OpenRecentFile::new(&StdFileStore, store).execute(path)
 }
 
-/// Displays a document read from disk: puts it in the session, records it
-/// in the recent files and sets the window title.
+/// Displays a document read from disk: renders it, puts it in the session,
+/// records it in the recent files and sets the window title.
+///
+/// The document is rendered before any lock is taken.
 ///
 /// The file is recorded while the session lock is still held, so that two
 /// near-simultaneous opens record their files in the order they are shown:
@@ -230,16 +235,22 @@ fn show(
     settings: &SettingsState,
     chosen: ChosenDocument,
 ) -> OpenedDocument {
+    let html = render(&chosen);
     let (opened, title) = {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
         let document = chosen.show(&mut session);
         record(&**settings.lock(), document.path());
-        (OpenedDocument::from(document), session.window_title())
+        (OpenedDocument::new(document, html), session.window_title())
     };
     if let Err(error) = window.set_title(&title) {
         eprintln!("MdFlip: cannot set the window title: {error}");
     }
     opened
+}
+
+/// The preview of a document read from disk.
+fn render(chosen: &ChosenDocument) -> RenderedHtml {
+    RenderPreview::new(&ComrakRenderer).execute(chosen.document())
 }
 
 /// Records an opened file in the recent files. A failure only costs the
@@ -271,11 +282,17 @@ mod tests {
     #[test]
     fn an_opened_document_is_sent_as_camel_case_json() {
         let document = Document::new("docs/notes.md", "# Notes");
-        let value = serde_json::to_value(OpenedDocument::from(&document)).unwrap();
+        let html = RenderedHtml::new("<h1>Notes</h1>\n");
+        let value = serde_json::to_value(OpenedDocument::new(&document, html)).unwrap();
         let path = PathBuf::from("docs/notes.md").display().to_string();
         assert_eq!(
             value,
-            json!({ "path": path, "fileName": "notes.md", "content": "# Notes" })
+            json!({
+                "path": path,
+                "fileName": "notes.md",
+                "content": "# Notes",
+                "html": "<h1>Notes</h1>\n"
+            })
         );
     }
 
@@ -326,6 +343,7 @@ mod tests {
 
         let mut session = Session::new();
         let chosen = read_recent(&store, &a).unwrap();
+        assert_eq!(render(&chosen).as_str(), "<h1>A</h1>\n");
         assert_eq!(chosen.show(&mut session).content(), "# A");
 
         let failure = read_recent(&store, &b).unwrap_err();

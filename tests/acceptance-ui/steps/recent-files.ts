@@ -21,7 +21,7 @@ async function showRecentFiles(page: Page) {
 Given(
   "{string} is in the recent files but no longer exists",
   async ({ page, backend }, name: string) => {
-    backend.addFile("other.md", { content: "# Other\n" });
+    backend.addFile("other.md", { content: "# Other\n", html: "<h1>Other</h1>\n" });
     backend.addRecent("other.md");
     backend.addRecent(name);
     await page.goto("/");
