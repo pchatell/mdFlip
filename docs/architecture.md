@@ -153,7 +153,7 @@ Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the fir
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
 
-The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml`, `docs-audit.yml`) are described in [harness.md](harness.md). `harness.yml` also runs on every push to `develop`, to send agent pull requests that conflict with it to a fix run. Its hourly run also assigns the owner whatever waits on them. Review threads are resolved by the fix runs and the merge gate, through the GraphQL API with `GITHUB_TOKEN`, except a reviewer question that waits on the owner. They push agent branches with `AGENTS_PUSH_TOKEN`, as the Technical notes explain.
+The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml`, `docs-audit.yml`) are described in [harness.md](harness.md). `harness.yml` also runs on every push to `develop`, to send agent pull requests that conflict with it to a fix run. Its hourly run also assigns the owner whatever waits on them. Review threads are resolved by the fix runs and the merge gate, through the GraphQL API with `GITHUB_TOKEN`, except a reviewer question that waits on the owner. The merge gate also pushes a merge of `develop` into a pull request that is behind it, with `AGENTS_PUSH_TOKEN`. The developer workflows push agent branches with `AGENTS_PUSH_TOKEN`, as the Technical notes explain.
 
 ## Technical notes
 

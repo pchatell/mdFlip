@@ -40,8 +40,43 @@ jobs:
         with:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0
-      - uses: Swatinem/rust-cache@v2
+      - name: Same change as the last cleared review?
+        id: fp
+        run: |
+          set -euo pipefail
+          # True when every commit from {1} to {2} is a merge of develop that git made on its own
+          # (tree equal to git's automatic merge of its parents): nothing changed but develop's content.
+          # Same check as merge-gate.yml.
+          carries() {
+            local target c parents tree
+            target=$(git rev-parse --verify -q "$1^{commit}") || return 1
+            c=$(git rev-parse "$2")
+            while [ "$c" != "$target" ]; do
+              read -r -a parents <<<"$(git rev-list --parents -n1 "$c")"
+              [ "${#parents[@]}" -eq 3 ] || return 1
+              git merge-base --is-ancestor "${parents[2]}" origin/develop || return 1
+              tree=$(git merge-tree --write-tree "${parents[1]}" "${parents[2]}") || return 1
+              [ "$tree" = "$(git rev-parse "$c^{tree}")" ] || return 1
+              c=${parents[1]}
+            done
+          }
+          # A head the reviewer cleared, or one that only merged develop into it, goes straight to the gate.
+          cleared=false
+          for reviewed in $(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+              '.[] | select(.user.login == "github-actions[bot]") | .body | capture("<!-- harness:reviewed (?<sha>[0-9a-f]{40}) -->").sha'); do
+            if carries "$reviewed" HEAD; then cleared=true; break; fi
+          done
+          if [ "$cleared" = true ]; then
+            echo "The reviewer already cleared this change ($reviewed): straight to the merge gate."
+            # Quiet: a pull request still waiting for the owner gets no new "not merged" comment.
+            gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" \
+              -F "client_payload[quiet]=true" >/dev/null
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.fp.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@v2
       - name: Deterministic risk
+        if: steps.fp.outputs.skip != 'true'
         id: risk
         env:
           PR_BRANCH: ${{ steps.pr.outputs.head }}
@@ -54,6 +89,7 @@ jobs:
           echo "risk=$(jq -r .risk risk.json)" >> "$GITHUB_OUTPUT"
           gh api "repos/$REPO/issues/$PR/comments" -F body=@risk.md >/dev/null
       - id: claude
+        if: steps.fp.outputs.skip != 'true'
         uses: anthropics/claude-code-action@v1
         with:
           # Agent runs are started by the harness through repository_dispatch (GITHUB_TOKEN).
@@ -73,6 +109,7 @@ jobs:
             a point the owner answered or decided, and do not repeat a finding already addressed.
             Do not post anything: answer with the verdict, the workflow publishes it as a review.
       - name: Publish the review
+        if: steps.fp.outputs.skip != 'true'
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
           SHA: ${{ steps.pr.outputs.sha }}
@@ -95,9 +132,11 @@ jobs:
             gh api "repos/$REPO/pulls/$PR/reviews" --input flat.json >/dev/null
           fi
       - name: Apply the verdict
+        if: steps.fp.outputs.skip != 'true'
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
           DETERMINISTIC: ${{ steps.risk.outputs.risk }}
+          CLEARED: "<!-- harness:reviewed ${{ steps.pr.outputs.sha }} -->"
         run: |
           set -euo pipefail
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
@@ -114,8 +153,8 @@ jobs:
               -f "client_payload[reason]=$(cat fixes.md)" >/dev/null
             exit 0
           fi
-          suggested=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq 'any(.[]; .body | contains("<!-- harness:suggestions-run -->"))')
+          suggested=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.body | contains("<!-- harness:suggestions-run -->")) | 1' | jq -s 'length > 0')
           if [ "$suggestions" -gt 0 ] && [ "$suggested" != true ]; then
             { echo "The reviewer makes these suggestions (apply each, or reply why not):"; list suggestion; } > fixes.md
             gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
@@ -129,6 +168,7 @@ jobs:
           done
           gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$risk" >/dev/null
           if [ "$risk" = low ] && [ "$owner_input" -eq 0 ] && [ "${{ vars.AGENTS_AUTOMERGE }}" = true ]; then
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$(printf '%s\nReviewed: ready for the merge gate.' "$CLEARED")" >/dev/null
             gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
             exit 0
           fi
@@ -151,6 +191,7 @@ jobs:
             jq -r '.focus[] | "- " + .' <<<"$VERDICT"
             echo
             echo "Approve to merge (or comment \`/approve\`), or request changes or comment on lines: your comments go back to the developer."
+            echo "$CLEARED"
           } > ask.md
           gh api "repos/$REPO/issues/$PR/comments" -F body=@ask.md >/dev/null
           gh api "repos/$REPO/pulls/$PR/requested_reviewers" -f "reviewers[]=$OWNER" >/dev/null 2>&1 || true
