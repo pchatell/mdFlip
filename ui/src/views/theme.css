@@ -5,6 +5,10 @@
   --font-code: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
   --color-text: #24292f;
   --color-background: #ffffff;
+  --color-muted: #57606a;
+  --color-border: #d0d7de;
+  --color-error: #a40e26;
+  --color-error-background: #ffebe9;
 }
 
 html,
