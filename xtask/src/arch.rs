@@ -8,6 +8,11 @@ pub const RULES: &[(&str, &[&str])] = &[
     ("crates/domain", &[]),
     ("crates/application", &["mdflip-domain"]),
     ("crates/infrastructure", &["mdflip-domain", "mdflip-application"]),
+    // The composition root wires every layer.
+    (
+        "app",
+        &["mdflip-domain", "mdflip-application", "mdflip-infrastructure"],
+    ),
 ];
 
 /// Crates that `crates/domain` may use from crates.io (none: std only).

@@ -51,6 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+      - name: WebKitGTK (the app links it)
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Architecture rules
@@ -79,6 +81,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+      - name: WebKitGTK (the app links it)
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-llvm-cov
@@ -161,6 +165,89 @@ jobs:
           path: target/acceptance/ui.json
           if-no-files-found: ignore
 
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: WebKitGTK, its WebDriver, xvfb and a D-Bus session
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb dbus-daemon
+          # The WebDriver package was renamed after Ubuntu 24.04.
+          sudo apt-get install -y webkitgtk-webdriver || sudo apt-get install -y webkit2gtk-driver
+      - uses: taiki-e/install-action@v2
+        with:
+          # Pinned for reproducible e2e runs; 2.2.0 is the latest stable on crates.io and the version seen green.
+          tool: tauri-driver@2.2.0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app (release, UI embedded)
+        run: pnpm tauri build --no-bundle
+      - name: "@e2e scenarios (WebdriverIO + tauri-driver, xvfb)"
+        # Without a session bus the webview waits about 30 s for the desktop portal at each launch.
+        run: xvfb-run -a dbus-run-session -- pnpm test:e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acceptance-e2e
+          path: target/acceptance/e2e.json
+          if-no-files-found: ignore
+
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: WebKitGTK (the app links it)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the installers
+        run: pnpm tauri build
+      - name: Installer size budget (< 10 MB)
+        shell: bash
+        run: |
+          budget=10000000
+          mapfile -t installers < <(find target/release/bundle -type f \( -name '*.deb' -o -name '*.msi' \))
+          if [ "${#installers[@]}" -eq 0 ]; then
+            echo "::error::No installer found under target/release/bundle"
+            exit 1
+          fi
+          status=0
+          for installer in "${installers[@]}"; do
+            size=$(wc -c <"$installer")
+            echo "$installer: $size bytes (budget $budget)"
+            echo "- \`$(basename "$installer")\`: $size bytes" >>"$GITHUB_STEP_SUMMARY"
+            if [ "$size" -ge "$budget" ]; then
+              echo "::error::$installer is over the 10 MB budget"
+              status=1
+            fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/msi/*.msi
+          if-no-files-found: error
+
   audit:
     name: audit
     runs-on: ubuntu-latest
@@ -215,7 +302,7 @@ jobs:
   acceptance-gate:
     name: acceptance-gate
     if: always()
-    needs: [acceptance-core, acceptance-ui]
+    needs: [acceptance-core, acceptance-ui, e2e]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

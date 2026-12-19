@@ -24,6 +24,7 @@ Decisions are recorded in [`adr/`](adr/).
 | Editor | CodeMirror 6 + `@codemirror/lang-markdown` + a Mermaid mode | Highlighting, undo/redo, line numbers, search, smooth on 5,000 lines |
 | Diagrams | `mermaid` (JS) in the webview | Reference implementation, light and dark themes |
 | Package managers | `cargo`, `pnpm` | Lockfiles committed |
+| Desktop build | `@tauri-apps/cli` (`pnpm tauri build`) | Embeds `ui/dist`, bundles `.deb` and `.msi` |
 
 ## Repository layout
 
@@ -35,7 +36,7 @@ mdflip/
 │   ├── domain/                # entities and rules, no external dependency
 │   ├── application/           # use cases + ports (traits)
 │   └── infrastructure/        # adapters: files, rendering, settings, watching
-├── app/                       # src-tauri: IPC commands, wiring, plugins (with #8)
+├── app/                       # src-tauri: IPC commands, wiring, plugins, tauri.conf.json, capabilities
 ├── ui/src/
 │   ├── core/                  # screen state and display rules, plain TypeScript
 │   ├── gateways/              # Tauri IPC behind interfaces
@@ -44,7 +45,7 @@ mdflip/
 ├── tests/
 │   ├── acceptance-core/       # cucumber (Rust) steps, application layer
 │   ├── acceptance-ui/         # playwright-bdd steps, UI with a mocked backend
-│   └── e2e/                   # WebdriverIO + tauri-driver on the built app (with #8)
+│   └── e2e/                   # Cucumber + WebdriverIO + tauri-driver on the built app
 ├── xtask/                     # tooling: features, acceptance gate, arch rules, harness (next, risk, trace, docs)
 ├── docs/                      # backlog, this document, ADRs
 └── .github/                   # issue and PR templates, workflows, dependabot
@@ -64,7 +65,9 @@ Dependencies always point to the domain: `app` → `infrastructure` → `applica
 | `ui/gateways` | Backend access behind interfaces | `ui/core` | `DocumentGateway` (real IPC or mock) |
 | `ui/views` | Svelte components, CodeMirror, Mermaid, CSS | `ui/core`, `ui/gateways` | toolbar, editor, preview, themes |
 
-Enforcement: `cargo xtask arch` (Rust crates), `dependency-cruiser` (`.dependency-cruiser.cjs`, UI). Mermaid renders in the webview: the backend emits `<pre class="mermaid">` blocks that the view turns into diagrams, and syntax errors are caught there.
+IPC commands: none yet. The `app` crate (binary `mdflip`) opens the `main` window titled MdFlip; its only capability, `default`, grants no permission, and the CSP allows only the app's own resources (`default-src 'self'`, no inline script or style, no global `__TAURI__`). Every new command, plugin, permission or CSP source is a sizing decision (`CLAUDE.md`).
+
+Enforcement: `cargo xtask arch` (Rust crates, including `app`), `dependency-cruiser` (`.dependency-cruiser.cjs`, UI). Mermaid renders in the webview: the backend emits `<pre class="mermaid">` blocks that the view turns into diagrams, and syntax errors are caught there.
 
 ## Acceptance tests and 100 % coverage
 
@@ -82,7 +85,7 @@ Enforcement: `cargo xtask arch` (Rust crates), `dependency-cruiser` (`.dependenc
 | --- | --- | --- | --- |
 | `@core` | `cucumber` (Rust) on the application layer, in-memory adapters, real renderer | Rules and observable results: content, errors, dirty state, rendered HTML | `target/acceptance/core.json` |
 | `@ui` | `playwright-bdd` on the Vite UI in Chromium and WebKit, Tauri IPC mocked | What the user sees and does in the window | `target/acceptance/ui.json` |
-| `@e2e` | WebdriverIO + `tauri-driver` on the built app, Linux under `xvfb` | Real integration with the system | `target/acceptance/e2e.json` |
+| `@e2e` | `@cucumber/cucumber` driving WebdriverIO + `tauri-driver` on the release build, Linux under `xvfb` (`tests/e2e/`) | Real integration with the system: native window, process exit | `target/acceptance/e2e.json` |
 | `@manual` | Release checklist | System results no test can observe. Only allowed in `features/packaging/` | — |
 
 Pick the lowest layer that can observe the `Then`. Steps are written as domain sentences and reused across stories.
@@ -102,7 +105,7 @@ Each budget is measured in CI; exceeding it blocks the pull request.
 
 | Measure | Budget | Measured by |
 | --- | --- | --- |
-| Windows and Linux installer size | < 10 MB | `tauri build` artifacts |
+| Windows and Linux installer size | < 10 MB | `tauri build` artifacts, `build` CI job |
 | JS loaded at startup (without Mermaid and the editor) | < 150 kB gzip | `size-limit` on the Vite build |
 | Open a 1,000-line file until the preview shows | < 500 ms | timed `@e2e` test |
 | Rust rendering of a 5,000-line file | < 20 ms | `criterion` benchmark of `ComrakRenderer` |
@@ -130,18 +133,20 @@ Conventional Commits with the work item first in the description (`feat(files): 
 | Job | Contents |
 | --- | --- |
 | `conventions` | PR title (Conventional Commits), branch name (git flow) |
-| `rust-lint` | `cargo fmt --check`, `clippy -D warnings` (pedantic), `cargo xtask arch` |
+| `rust-lint` | `cargo fmt --check`, `clippy -D warnings` (pedantic), `cargo xtask arch` (installs WebKitGTK, which `app` links) |
 | `ui-lint` | ESLint, Prettier, svelte-check, dependency-cruiser, build, startup bundle budget |
 | `unit` | `cargo nextest`, Rust coverage of domain and application, `vitest --coverage` |
 | `features-check` | `cargo xtask features check` against the issues |
 | `acceptance-core` | `@core` scenarios |
 | `acceptance-ui` | `@ui` scenarios, Chromium and WebKit |
+| `e2e` | Release build of the app, then the `@e2e` scenarios (Linux, `xvfb`, `tauri-driver`) |
+| `build` | Installers on Linux (`.deb`) and Windows (`.msi`), installer size budget |
 | `audit` | `cargo deny` (advisories, bans, sources), `pnpm audit` |
 | `traceability` | Branch, PR title and body, every commit name the work item (`cargo xtask trace check`) |
 | `docs` | Generated documentation blocks up to date, mapped code changed with its document (`cargo xtask docs check`) |
 | `acceptance-gate` | Merges the reports, enforces 100 % |
 
-Added with the desktop app (#8): `e2e` (Linux, `xvfb`, `tauri-driver`), `build` (Linux and Windows), `perf` (benchmarks and timings), and `release.yml` (installers on `release/*`, draft GitHub Release on `v*` tags).
+Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the first timed `@e2e` test) and `release.yml` (installers on `release/*`, draft GitHub Release on `v*` tags).
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
 
@@ -152,6 +157,11 @@ The agent workflows (`harness.yml`, `agent-*.yml`, `merge-gate.yml`, `digest.yml
 Durable knowledge found during development or review: constraints, traps, reasons for non-obvious choices. One short paragraph each, with the issue that found it.
 
 - GitHub Actions events created with `GITHUB_TOKEN` start no workflow, except `repository_dispatch` and `workflow_dispatch`. The harness chains its workflows with `repository_dispatch`, and pushes and opens pull requests with the Claude GitHub App token so that CI runs on them (#39). That app may not create or change workflow files, so branches are pushed with the owner's `AGENTS_PUSH_TOKEN` (#45). claude-code-action revokes its app token when it ends, so `agent-open-pr.yml` asks for a fresh one through the same OIDC exchange to open the pull request (#51). `actions/checkout` keeps the `GITHUB_TOKEN` as an `http.https://github.com/.extraheader` header, which git sends instead of the token in a push URL, so those pushes reset it with `git -c http.https://github.com/.extraheader= push` (#47).
+- Run the `@e2e` suite inside `dbus-run-session`: without a session bus, the webview waits about 30 s for the desktop portal at every launch of the app (#8).
+- Under `xvfb` there is no window manager, so WebDriver cannot close the native window like a user. `tests/e2e/support/x11.py` reads window titles and sends `WM_DELETE_WINDOW` through libX11 (`ctypes`, 64-bit layouts); the `xdotool` packaged by Ubuntu cannot send that message. `tauri-driver` launches `support/run-app.sh`, which records the app's stderr and exit code in `target/e2e-run/` (#8).
+- Linux installers are `.deb` only: a Tauri AppImage bundles WebKitGTK and cannot meet the 10 MB budget (#8).
+- `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
+- A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
 
 ## Generated reference
 
@@ -165,6 +175,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | `crates/domain` | `mdflip-domain` | none | MdFlip domain: entities, value objects and business rules. Depends on nothing but std. |
 | `crates/application` | `mdflip-application` | `mdflip-domain` | MdFlip application layer: use cases and the ports (traits) they need. |
 | `crates/infrastructure` | `mdflip-infrastructure` | `mdflip-application`, `mdflip-domain` | MdFlip infrastructure layer: adapters implementing the application ports. |
+| `app` | `mdflip` | none | MdFlip desktop app: composition root, IPC commands and Tauri wiring. |
 | `tests/acceptance-core` | `acceptance-core` | `mdflip-application`, `mdflip-domain`, `mdflip-infrastructure`, `xtask` | Acceptance tests of the @core scenarios in features/, run by cucumber against the application layer. |
 | `xtask` | `xtask` | none | MdFlip project tooling: feature files, acceptance gate, architecture rules and the automated development harness. |
 <!-- /generated:crates -->
@@ -176,4 +187,5 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | --- | --- | --- | --- |
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
+| #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
 <!-- /generated:features -->
