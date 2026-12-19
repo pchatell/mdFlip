@@ -1,6 +1,8 @@
 //! State shared by the steps of one scenario.
 
+use acceptance_core::ScriptedPicker;
 use cucumber::World;
+use mdflip_application::Session;
 use std::path::PathBuf;
 use tempfile::TempDir;
 use xtask::acceptance::Gate;
@@ -16,6 +18,7 @@ pub struct AcceptanceWorld {
     pub dir: TempDir,
     pub harness: HarnessState,
     pub dev: DevHarnessState,
+    pub files: FilesState,
 }
 
 /// State of the repository-foundation scenarios (issue #37).
@@ -41,12 +44,25 @@ pub struct DevHarnessState {
     pub problems: Vec<String>,
 }
 
+/// State of the `files` epic scenarios (issue #9).
+#[derive(Debug, Default)]
+pub struct FilesState {
+    /// The window's state, shared by the opens of one scenario.
+    pub session: Session,
+    /// The dialog of the last open.
+    pub picker: Option<ScriptedPicker>,
+    /// Result of the last open: `Ok(true)` opened, `Ok(false)` cancelled,
+    /// `Err` the failure message.
+    pub outcome: Option<Result<bool, String>>,
+}
+
 impl AcceptanceWorld {
     fn new() -> Self {
         Self {
             dir: TempDir::new().expect("cannot create a temporary directory"),
             harness: HarnessState::default(),
             dev: DevHarnessState::default(),
+            files: FilesState::default(),
         }
     }
 }
