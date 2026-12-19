@@ -2080,6 +2080,8 @@ version = "0.1.0"
 dependencies = [
  "mdflip-application",
  "mdflip-domain",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

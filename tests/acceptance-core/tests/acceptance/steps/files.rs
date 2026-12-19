@@ -2,6 +2,7 @@
 //! `StdFileStore` on a scratch folder and a scripted open dialog.
 //!
 //! - "Open a Markdown file from disk" (issue #9).
+//! - "Reopen a recent file" (issue #16).
 
 // cucumber hands captured parameters over by value.
 #![allow(clippy::needless_pass_by_value)]
@@ -9,8 +10,9 @@
 use crate::world::AcceptanceWorld;
 use acceptance_core::ScriptedPicker;
 use cucumber::{given, then, when};
-use mdflip_application::OpenDocument;
-use mdflip_infrastructure::StdFileStore;
+use mdflip_application::{ListRecentFiles, OpenDocument, RecordRecentFile};
+use mdflip_domain::file_name;
+use mdflip_infrastructure::{JsonSettingsStore, StdFileStore};
 use std::fs;
 
 fn content_of(name: &str) -> String {
@@ -87,4 +89,78 @@ fn window_title_contains(world: &mut AcceptanceWorld, text: String) {
         title.contains(&text),
         "window title {title:?} does not contain {text:?}"
     );
+}
+
+// "Reopen a recent file" (issue #16), with the real `JsonSettingsStore` in
+// the scratch folder.
+
+/// The settings file of the scenario, in its scratch folder.
+fn settings(world: &AcceptanceWorld) -> JsonSettingsStore {
+    JsonSettingsStore::new(world.dir.path().join("config").join("settings.json"))
+}
+
+/// Opens `name` through the dialog as the app does: read, show, then record
+/// it in the recent files.
+fn open_and_record(world: &mut AcceptanceWorld, name: &str) {
+    write_file(world, name);
+    let path = world.dir.path().join(name);
+    let picker = ScriptedPicker::choosing(&path);
+    let chosen = OpenDocument::new(&picker, &StdFileStore)
+        .choose_and_read()
+        .expect("the file is readable")
+        .expect("the dialog was not cancelled");
+    let shown = chosen.show(&mut world.files.session).path().to_path_buf();
+    RecordRecentFile::new(&settings(world))
+        .execute(&shown)
+        .expect("the recent files are saved");
+    world.files.opened.push(name.to_owned());
+}
+
+#[given(expr = "I have opened {string} then {string}")]
+fn opened_two(world: &mut AcceptanceWorld, first: String, second: String) {
+    open_and_record(world, &first);
+    open_and_record(world, &second);
+}
+
+#[given(expr = "I have opened {int} different files")]
+fn opened_many(world: &mut AcceptanceWorld, count: usize) {
+    for n in 1..=count {
+        open_and_record(world, &format!("file-{n:02}.md"));
+    }
+}
+
+#[when("I view the recent files")]
+fn view_recent(world: &mut AcceptanceWorld) {
+    let listed = ListRecentFiles::new(&settings(world)).execute();
+    world.files.recent = Some(listed.iter().map(|path| file_name(path)).collect());
+}
+
+fn recent(world: &AcceptanceWorld) -> &[String] {
+    world
+        .files
+        .recent
+        .as_deref()
+        .expect("the recent files were viewed")
+}
+
+#[then(expr = "{string} is listed before {string}")]
+fn listed_before(world: &mut AcceptanceWorld, newer: String, older: String) {
+    let recent = recent(world);
+    let position = |name: &str| {
+        recent
+            .iter()
+            .position(|listed| listed == name)
+            .unwrap_or_else(|| panic!("{name} is not in the recent files {recent:?}"))
+    };
+    assert!(
+        position(&newer) < position(&older),
+        "{newer} is not listed before {older}: {recent:?}"
+    );
+}
+
+#[then(expr = "I see the {int} most recent ones")]
+fn most_recent(world: &mut AcceptanceWorld, count: usize) {
+    let expected: Vec<String> = world.files.opened.iter().rev().take(count).cloned().collect();
+    assert_eq!(expected.len(), count, "fewer files were opened");
+    assert_eq!(recent(world), expected);
 }

@@ -44,7 +44,7 @@ pub struct DevHarnessState {
     pub problems: Vec<String>,
 }
 
-/// State of the `files` epic scenarios (issue #9).
+/// State of the `files` epic scenarios (issues #9 and #16).
 #[derive(Debug, Default)]
 pub struct FilesState {
     /// The window's state, shared by the opens of one scenario.
@@ -54,6 +54,10 @@ pub struct FilesState {
     /// Result of the last open: `Ok(true)` opened, `Ok(false)` cancelled,
     /// `Err` the failure message.
     pub outcome: Option<Result<bool, String>>,
+    /// The files opened through the dialog, in order.
+    pub opened: Vec<String>,
+    /// The file names last shown as recent files, newest first.
+    pub recent: Option<Vec<String>>,
 }
 
 impl AcceptanceWorld {
