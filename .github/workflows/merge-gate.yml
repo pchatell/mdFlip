@@ -21,6 +21,9 @@ permissions:
 
 env:
   PR: ${{ github.event.client_payload.pr }}
+  # Set by agent-review.yml when it skips a change it already cleared: no comment while the
+  # owner's approval is missing.
+  QUIET: ${{ github.event.client_payload.quiet }}
   REPO: ${{ github.repository }}
   OWNER: ${{ github.repository_owner }}
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,7 +89,12 @@ jobs:
           approved_sha=$(jq -r 'sort_by(.at) | last | select(.approve) | .sha // empty' verdicts.json)
           # The approval holds for a later head when the pull request's own change is the same:
           # a merge of develop into the branch keeps it.
-          fingerprint() { git diff "$(git merge-base origin/develop "$1")" "$1" | git patch-id --stable | cut -d' ' -f1; }
+          # Whitespace counts (indentation is meaning in YAML); line numbers do not. Same
+          # fingerprint as agent-review.yml.
+          fingerprint() {
+            git diff --no-ext-diff --no-color -U0 "$(git merge-base origin/develop "$1")" "$1" \
+              | grep -v '^index \|^@@' | sha256sum | cut -d' ' -f1
+          }
           approved=false
           if [ "$approved_sha" = "$sha" ]; then
             approved=true
@@ -97,6 +105,7 @@ jobs:
           low=$(jq 'index("risk:low") != null' <<<"$labels")
           if [ "$approved" != true ]; then
             if [ "$low" != true ] || [ "${{ vars.AGENTS_AUTOMERGE }}" != true ]; then
+              [ "$QUIET" = true ] && { echo "::notice::Waiting for the owner's approval."; exit 0; }
               refuse "It needs the owner's approval of its current change (an approving review, or a \`/approve\` comment)."
             fi
           fi

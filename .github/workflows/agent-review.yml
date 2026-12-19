@@ -45,14 +45,18 @@ jobs:
         run: |
           set -euo pipefail
           # The pull request's own change, whatever develop did since: a merge of develop into
-          # the branch keeps it. A change the reviewer already cleared goes straight to the gate.
-          fp=$(git diff "$(git merge-base origin/develop HEAD)" HEAD | git patch-id --stable | cut -d' ' -f1)
+          # the branch keeps it. Whitespace counts (indentation is meaning in YAML); line numbers
+          # do not. Same fingerprint as merge-gate.yml. A change the reviewer already cleared goes straight to the gate.
+          fp=$(git diff --no-ext-diff --no-color -U0 "$(git merge-base origin/develop HEAD)" HEAD \
+            | grep -v '^index \|^@@' | sha256sum | cut -d' ' -f1)
           echo "fp=$fp" >> "$GITHUB_OUTPUT"
           cleared=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
             "any(.[]; .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- harness:reviewed $fp -->\")))")
           if [ -n "$fp" ] && [ "$cleared" = true ]; then
             echo "The reviewer already cleared this change ($fp): straight to the merge gate."
-            gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
+            # Quiet: a pull request still waiting for the owner gets no new "not merged" comment.
+            gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" \
+              -F "client_payload[quiet]=true" >/dev/null
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.fp.outputs.skip != 'true'
