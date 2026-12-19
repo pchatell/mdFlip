@@ -88,7 +88,7 @@ Enforcement: `cargo xtask arch` (Rust crates, including `app`), `dependency-crui
 | `@core` | `cucumber` (Rust) on the application layer, in-memory adapters, real renderer | Rules and observable results: content, errors, dirty state, rendered HTML | `target/acceptance/core.json` |
 | `@ui` | `playwright-bdd` on the Vite UI in Chromium and WebKit, Tauri IPC mocked | What the user sees and does in the window | `target/acceptance/ui.json` |
 | `@e2e` | `@cucumber/cucumber` driving WebdriverIO + `tauri-driver` on the release build, Linux under `xvfb` (`tests/e2e/`) | Real integration with the system: native window, process exit | `target/acceptance/e2e.json` |
-| `@manual` | Release checklist | System results no test can observe. Only allowed in `features/packaging/` | — |
+| `@manual` | [Release checklist](release-checklist.md) | System results no test can observe. Only allowed in `features/packaging/` | — |
 
 Pick the lowest layer that can observe the `Then`. Steps are written as domain sentences and reused across stories.
 
@@ -148,7 +148,9 @@ Conventional Commits with the work item first in the description (`feat(files): 
 | `docs` | Generated documentation blocks up to date, mapped code changed with its document (`cargo xtask docs check`) |
 | `acceptance-gate` | Merges the reports, enforces 100 % |
 
-Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the first timed `@e2e` test) and `release.yml` (installers on `release/*`, draft GitHub Release on `v*` tags).
+`release.yml` runs on the `vX.Y.Z` tags (ADR 0008): it checks that the tag matches the workspace version, builds the `.deb` on Linux and the `.msi` on Windows with the installer size budget, and attaches them to a draft GitHub Release. The owner runs the `@manual` scenarios of [release-checklist.md](release-checklist.md) on the draft, then publishes it. Installers are unsigned and there is no auto-update.
+
+Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the first timed `@e2e` test).
 
 `features-sync.yml` runs daily and when an issue is edited, and opens or updates an issue when a delivered story's Gherkin no longer matches its feature file.
 
@@ -162,6 +164,7 @@ Durable knowledge found during development or review: constraints, traps, reason
 - Run the `@e2e` suite inside `dbus-run-session`: without a session bus, the webview waits about 30 s for the desktop portal at every launch of the app (#8).
 - Under `xvfb` there is no window manager, so WebDriver cannot close the native window like a user. `tests/e2e/support/x11.py` reads window titles and sends `WM_DELETE_WINDOW` through libX11 (`ctypes`, 64-bit layouts); the `xdotool` packaged by Ubuntu cannot send that message. `tauri-driver` launches `support/run-app.sh`, which records the app's stderr and exit code in `target/e2e-run/` (#8).
 - Linux installers are `.deb` only: a Tauri AppImage bundles WebKitGTK and cannot meet the 10 MB budget (#8).
+- The `.deb` package is named `md-flip` (Tauri derives it from `productName` in kebab case), so it is removed with `apt remove md-flip`; it installs `/usr/bin/mdflip` and the menu entry `/usr/share/applications/MdFlip.desktop` (category `Office`). The MSI upgrade code is pinned in `tauri.conf.json` to the value Tauri derives from the product name: changing it would install a second MdFlip beside the first instead of upgrading it (#35).
 - `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
 - A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
 - A synchronous Tauri command runs on the main thread, where the blocking native dialog would deadlock the event loop: `open_document` is `async` so that it runs on a worker thread. `@ui` tests mock the backend by installing `window.__TAURI_INTERNALS__` before the page loads (`tests/acceptance-ui/support/mock-backend.ts`), so the real gateway code runs (#9).
@@ -189,6 +192,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | Issue | Feature | Scenarios | Layers |
 | --- | --- | --- | --- |
 | #9 | Open a Markdown file from disk | 4 | @core @ui |
+| #35 | Install MdFlip on my system | 2 | @manual |
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
 | #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
