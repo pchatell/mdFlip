@@ -87,21 +87,25 @@ jobs:
             done < commits.txt
           done
           approved_sha=$(jq -r 'sort_by(.at) | last | select(.approve) | .sha // empty' verdicts.json)
-          # The approval holds for a later head when the pull request's own change is the same:
-          # a merge of develop into the branch keeps it.
-          # Whitespace counts (indentation is meaning in YAML); line numbers do not. Same
-          # fingerprint as agent-review.yml.
-          fingerprint() {
-            git diff --no-ext-diff --no-textconv --no-color -U0 "$(git merge-base origin/develop "$1")" "$1" \
-              | sed '/^index /d; /^@@/d' | sha256sum | cut -d' ' -f1
+          # The approval holds for a later head when the commits since only merged develop.
+          # True when every commit from {1} to {2} is a merge of develop that git made on its own
+          # (tree equal to git's automatic merge of its parents): nothing changed but develop's content.
+          # Same check as agent-review.yml.
+          carries() {
+            local target c parents tree
+            target=$(git rev-parse --verify -q "$1^{commit}") || return 1
+            c=$(git rev-parse "$2")
+            while [ "$c" != "$target" ]; do
+              read -r -a parents <<<"$(git rev-list --parents -n1 "$c")"
+              [ "${#parents[@]}" -eq 3 ] || return 1
+              git merge-base --is-ancestor "${parents[2]}" origin/develop || return 1
+              tree=$(git merge-tree --write-tree "${parents[1]}" "${parents[2]}") || return 1
+              [ "$tree" = "$(git rev-parse "$c^{tree}")" ] || return 1
+              c=${parents[1]}
+            done
           }
           approved=false
-          if [ "$approved_sha" = "$sha" ]; then
-            approved=true
-          elif [ -n "$approved_sha" ] && git cat-file -e "$approved_sha^{commit}" 2>/dev/null \
-              && [ "$(fingerprint "$approved_sha")" = "$(fingerprint "$sha")" ]; then
-            approved=true
-          fi
+          if [ -n "$approved_sha" ] && carries "$approved_sha" "$sha"; then approved=true; fi
           low=$(jq 'index("risk:low") != null' <<<"$labels")
           if [ "$approved" != true ]; then
             if [ "$low" != true ] || [ "${{ vars.AGENTS_AUTOMERGE }}" != true ]; then

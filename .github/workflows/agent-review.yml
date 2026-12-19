@@ -44,16 +44,30 @@ jobs:
         id: fp
         run: |
           set -euo pipefail
-          # The pull request's own change, whatever develop did since: a merge of develop into
-          # the branch keeps it. Whitespace counts (indentation is meaning in YAML); line numbers
-          # do not. Same fingerprint as merge-gate.yml. A change the reviewer already cleared goes straight to the gate.
-          fp=$(git diff --no-ext-diff --no-textconv --no-color -U0 "$(git merge-base origin/develop HEAD)" HEAD \
-            | sed '/^index /d; /^@@/d' | sha256sum | cut -d' ' -f1)
-          echo "fp=$fp" >> "$GITHUB_OUTPUT"
-          cleared=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
-            "any(.[]; .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- harness:reviewed $fp -->\")))")
-          if [ -n "$fp" ] && [ "$cleared" = true ]; then
-            echo "The reviewer already cleared this change ($fp): straight to the merge gate."
+          # True when every commit from {1} to {2} is a merge of develop that git made on its own
+          # (tree equal to git's automatic merge of its parents): nothing changed but develop's content.
+          # Same check as merge-gate.yml.
+          carries() {
+            local target c parents tree
+            target=$(git rev-parse --verify -q "$1^{commit}") || return 1
+            c=$(git rev-parse "$2")
+            while [ "$c" != "$target" ]; do
+              read -r -a parents <<<"$(git rev-list --parents -n1 "$c")"
+              [ "${#parents[@]}" -eq 3 ] || return 1
+              git merge-base --is-ancestor "${parents[2]}" origin/develop || return 1
+              tree=$(git merge-tree --write-tree "${parents[1]}" "${parents[2]}") || return 1
+              [ "$tree" = "$(git rev-parse "$c^{tree}")" ] || return 1
+              c=${parents[1]}
+            done
+          }
+          # A head the reviewer cleared, or one that only merged develop into it, goes straight to the gate.
+          cleared=false
+          for reviewed in $(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+              '.[] | select(.user.login == "github-actions[bot]") | .body | capture("<!-- harness:reviewed (?<sha>[0-9a-f]{40}) -->").sha'); do
+            if carries "$reviewed" HEAD; then cleared=true; break; fi
+          done
+          if [ "$cleared" = true ]; then
+            echo "The reviewer already cleared this change ($reviewed): straight to the merge gate."
             # Quiet: a pull request still waiting for the owner gets no new "not merged" comment.
             gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" \
               -F "client_payload[quiet]=true" >/dev/null
@@ -122,7 +136,7 @@ jobs:
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
           DETERMINISTIC: ${{ steps.risk.outputs.risk }}
-          CLEARED: "<!-- harness:reviewed ${{ steps.fp.outputs.fp }} -->"
+          CLEARED: "<!-- harness:reviewed ${{ steps.pr.outputs.sha }} -->"
         run: |
           set -euo pipefail
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
