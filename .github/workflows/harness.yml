@@ -183,13 +183,15 @@ jobs:
           develop=$(gh api "repos/$REPO/branches/develop" --jq .commit.sha)
           marker="<!-- harness:conflict $develop -->"
           for pr in $(gh api "repos/$REPO/pulls?state=open&base=develop&per_page=100" \
-              --jq '.[] | select(.head.ref | startswith("feature/")) | .number'); do
-            # GitHub computes mergeability lazily: null until it is known.
+              --jq '.[] | select(.head.ref | startswith("feature/"))
+                    | select([.labels[].name] | index("agent:paused") | not) | .number'); do
+            # GitHub computes mergeability lazily: null until it is known. Short wait, since this
+            # job shares the router's concurrency group; the hourly run catches what is still unknown.
             mergeable=null
-            for _ in 1 2 3 4 5 6; do
+            for _ in 1 2 3; do
               mergeable=$(gh api "repos/$REPO/pulls/$pr" --jq '.mergeable')
               [ "$mergeable" != null ] && break
-              sleep 5
+              sleep 3
             done
             [ "$mergeable" = false ] || continue
             # Once per develop commit, so the hourly run does not repeat it.
