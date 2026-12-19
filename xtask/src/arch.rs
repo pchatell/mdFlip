@@ -34,7 +34,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             continue;
         };
         for name in dependencies.keys() {
-            let internal = name.starts_with("mdflip-") && name != "mdflip";
+            let internal = name.starts_with("mdflip-");
             let ok = if internal {
                 allowed.contains(&name.as_str())
             } else {
