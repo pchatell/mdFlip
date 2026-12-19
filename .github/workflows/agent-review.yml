@@ -68,6 +68,9 @@ jobs:
             .claude/skills/review-pr/SKILL.md for pull request #${{ env.PR }} of ${{ env.REPO }}.
             The checked-out commit is its head; the diff is `git diff origin/develop...HEAD`.
             The deterministic risk check says: ${{ steps.risk.outputs.risk }} (risk.md).
+            Read the earlier review threads and comments first (`gh api repos/${{ env.REPO }}/pulls/${{ env.PR }}/comments`
+            and `.../issues/${{ env.PR }}/comments`): the owner, ${{ env.OWNER }}, has the last word. Do not raise again
+            a point the owner answered or decided, and do not repeat a finding already addressed.
             Do not post anything: answer with the verdict, the workflow publishes it as a review.
       - name: Publish the review
         env:

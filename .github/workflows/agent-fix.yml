@@ -21,9 +21,12 @@ permissions:
 env:
   PR: ${{ github.event.client_payload.pr }}
   REASON: ${{ github.event.client_payload.reason }}
+  # owner-comments: started by the owner's own comments, so not counted and may change nothing.
+  KIND: ${{ github.event.client_payload.kind }}
   REPO: ${{ github.repository }}
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   MARKER: "<!-- harness:fix-run -->"
+  OWNER_MARKER: "<!-- harness:owner-run -->"
   MAX_FIX_RUNS: "3"
   CARGO_TERM_COLOR: always
 
@@ -42,6 +45,11 @@ jobs:
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
           if jq -e '[.labels[].name] | index("agent:paused")' "$RUNNER_TEMP/pr.json" >/dev/null; then
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$KIND" = owner-comments ]; then
+            printf '%s\nRun on the owner'"'"'s comments.\n\n%s\n' "$OWNER_MARKER" "$REASON" > start.md
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@start.md >/dev/null
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           runs=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | contains(\"$MARKER\"))] | length")
           if [ "$runs" -ge "$MAX_FIX_RUNS" ]; then
@@ -109,6 +117,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$HEAD")" ]; then
+            if [ "$KIND" = owner-comments ]; then
+              echo "No code change asked: the answers are in the review threads."
+              exit 0
+            fi
             gh api "repos/$REPO/issues/$PR/comments" -f body="The fix run made no commit." >/dev/null
             exit 1
           fi

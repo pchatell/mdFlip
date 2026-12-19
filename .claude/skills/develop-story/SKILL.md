@@ -38,7 +38,7 @@ You are the developer. You turn a ready issue into a pull request that the revie
 
 ## Fix runs
 
-On a fix run you get the CI logs, the reviewer's verdict or the owner's comments. Fix on the same branch with new commits (same format), reply in each review thread with what you changed or why not (`gh api repos/<repo>/pulls/<pr>/comments/<comment id>/replies -f body=...`), and commit; the workflow pushes. The harness counts the runs: after the third failed one the ticket goes to `status:blocked`.
+On a fix run you get the CI logs, the reviewer's verdict or the owner's comments. Fix on the same branch with new commits (same format), reply in each review thread with what you changed or why not (`gh api repos/<repo>/pulls/<pr>/comments/<comment id>/replies -f body=...`), and commit; the workflow pushes. The harness counts the runs: after the third failed one the ticket goes to `status:blocked`. A run started by the owner's line comments is not counted: some comments ask for a change, others only answer a finding. Change the code only where a comment asks for it, and reply in every thread; making no commit is then fine. A run for a merge conflict merges `origin/develop` into the branch with a regular merge commit, never a rebase.
 
 ## Rules
 

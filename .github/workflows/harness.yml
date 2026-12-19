@@ -8,6 +8,8 @@ on:
     - cron: "17 * * * *" # hourly safety net: start the next ticket if idle
     - cron: "0 7 * * 1" # Monday: documentation audit
   workflow_dispatch:
+  push:
+    branches: [develop] # a merge may put agent pull requests in conflict
   repository_dispatch:
     types: [agent-next]
   issues:
@@ -132,7 +134,8 @@ jobs:
   owner-review:
     if: >-
       vars.AGENTS_ENABLED == 'true' && github.event_name == 'pull_request_review' &&
-      github.event.review.user.login == github.repository_owner
+      github.event.review.user.login == github.repository_owner &&
+      github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     steps:
       - name: Route
@@ -146,7 +149,44 @@ jobs:
             approved) gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null ;;
             changes_requested) gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
                 -f "client_payload[reason]=The owner requested changes: $REVIEW_URL" >/dev/null ;;
+            # Line comments and thread replies: some ask for a change, some only answer.
+            commented) gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
+                -f "client_payload[kind]=owner-comments" \
+                -f "client_payload[reason]=The owner commented: $REVIEW_URL. Read each of the owner's comments in that review. Change the code only where a comment asks for a change; reply in every thread with what you did, or acknowledge an answer that needs no change." >/dev/null ;;
           esac
+
+  # A pull request of the agents conflicts with develop: a fix run merges develop into it.
+  conflicts:
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && (
+        github.event_name == 'push' || github.event_name == 'repository_dispatch' ||
+        (github.event_name == 'schedule' && github.event.schedule == '17 * * * *'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send conflicting pull requests to a fix run
+        run: |
+          set -euo pipefail
+          develop=$(gh api "repos/$REPO/branches/develop" --jq .commit.sha)
+          marker="<!-- harness:conflict $develop -->"
+          for pr in $(gh api "repos/$REPO/pulls?state=open&base=develop&per_page=100" \
+              --jq '.[] | select(.head.ref | startswith("feature/")) | .number'); do
+            # GitHub computes mergeability lazily: null until it is known.
+            mergeable=null
+            for _ in 1 2 3 4 5 6; do
+              mergeable=$(gh api "repos/$REPO/pulls/$pr" --jq '.mergeable')
+              [ "$mergeable" != null ] && break
+              sleep 5
+            done
+            [ "$mergeable" = false ] || continue
+            # Once per develop commit, so the hourly run does not repeat it.
+            seen=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" --jq "any(.[]; .body | contains(\"$marker\"))")
+            [ "$seen" = false ] || continue
+            printf '%s\nMerge conflict with develop (%s): a fix run merges develop into the branch.\n' "$marker" "${develop:0:7}" > note.md
+            gh api "repos/$REPO/issues/$pr/comments" -F body=@note.md >/dev/null
+            gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$pr" \
+              -f "client_payload[reason]=The pull request has a merge conflict with develop. Merge origin/develop into the branch with a regular merge commit (no rebase, no force push), resolve each conflict keeping the intent of both sides, rebuild generated blocks with \`cargo xtask docs generate\`, and run the checks of the files you touched." >/dev/null
+            echo "Sent #$pr to a fix run" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   docs-audit:
     if: vars.AGENTS_ENABLED == 'true' && github.event_name == 'schedule' && github.event.schedule == '0 7 * * 1'

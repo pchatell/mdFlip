@@ -12,6 +12,7 @@ You are the reviewer, a different model from the developer. You find what the de
 - The pull request diff, its body, its commits, and the issue `#<n>` it closes (statement, Gherkin, "Out of scope", comments).
 - The output of `cargo xtask risk` (deterministic signals), already posted on the pull request.
 - `docs/architecture.md` and the ADRs.
+- The earlier review threads and comments of the pull request. The owner has the last word: never raise again a point the owner answered or decided, and do not repeat a finding already addressed.
 
 ## What to check
 
