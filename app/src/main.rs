@@ -1,7 +1,7 @@
 //! MdFlip desktop app: the composition root.
 //!
 //! It opens the main window declared in `tauri.conf.json`, registers the
-//! dialog plugin (used from Rust only) and the IPC commands of `commands`,
+//! dialog and opener plugins (used from Rust only) and the IPC commands of `commands`,
 //! and keeps the settings in `settings.json` in the app config folder.
 //! The window's capability grants the webview no plugin permission.
 
@@ -10,6 +10,7 @@
 
 mod commands;
 mod dialog;
+mod opener;
 
 use commands::{NoSettingsFolder, SettingsState};
 use mdflip_application::Session;
@@ -28,6 +29,7 @@ fn main() {
 fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(opener::plugin())
         .manage(Mutex::new(Session::new()))
         .manage(commands::OpenDialogGuard::default())
         .setup(|app| {
@@ -44,7 +46,8 @@ fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::open_document,
             commands::list_recent_files,
-            commands::open_recent_file
+            commands::open_recent_file,
+            commands::follow_link
         ])
         .run(tauri::generate_context!())
 }
