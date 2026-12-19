@@ -92,8 +92,8 @@ jobs:
           # Whitespace counts (indentation is meaning in YAML); line numbers do not. Same
           # fingerprint as agent-review.yml.
           fingerprint() {
-            git diff --no-ext-diff --no-color -U0 "$(git merge-base origin/develop "$1")" "$1" \
-              | grep -v '^index \|^@@' | sha256sum | cut -d' ' -f1
+            git diff --no-ext-diff --no-textconv --no-color -U0 "$(git merge-base origin/develop "$1")" "$1" \
+              | sed '/^index /d; /^@@/d' | sha256sum | cut -d' ' -f1
           }
           approved=false
           if [ "$approved_sha" = "$sha" ]; then

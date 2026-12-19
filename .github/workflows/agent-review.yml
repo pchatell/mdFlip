@@ -47,8 +47,8 @@ jobs:
           # The pull request's own change, whatever develop did since: a merge of develop into
           # the branch keeps it. Whitespace counts (indentation is meaning in YAML); line numbers
           # do not. Same fingerprint as merge-gate.yml. A change the reviewer already cleared goes straight to the gate.
-          fp=$(git diff --no-ext-diff --no-color -U0 "$(git merge-base origin/develop HEAD)" HEAD \
-            | grep -v '^index \|^@@' | sha256sum | cut -d' ' -f1)
+          fp=$(git diff --no-ext-diff --no-textconv --no-color -U0 "$(git merge-base origin/develop HEAD)" HEAD \
+            | sed '/^index /d; /^@@/d' | sha256sum | cut -d' ' -f1)
           echo "fp=$fp" >> "$GITHUB_OUTPUT"
           cleared=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
             "any(.[]; .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- harness:reviewed $fp -->\")))")
