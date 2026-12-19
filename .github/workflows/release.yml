@@ -1,5 +1,6 @@
 # Builds the installers of a release and attaches them to a draft GitHub Release.
-# Runs on the version tags pushed on main (vX.Y.Z). The owner checks the
+# Runs on the version tags (vX.Y.Z) and fails unless the tagged commit is on main
+# and matches the workspace version. It never touches a published release. The owner checks the
 # @manual scenarios on the draft (docs/release-checklist.md), then publishes it.
 # See "CI/CD GitHub Actions" in docs/architecture.md.
 name: Release
@@ -24,6 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Commit $GITHUB_SHA is not reachable from origin/main: tag a commit of main"
+            exit 1
+          fi
       - name: The tag matches the workspace version
         env:
           TAG: ${{ github.ref_name }}
@@ -76,6 +86,21 @@ jobs:
             fi
           done
           exit "$status"
+      - name: The .msi carries the pinned UpgradeCode
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $expected = (Get-Content app/tauri.conf.json -Raw | ConvertFrom-Json).bundle.windows.wix.upgradeCode
+          $installer = Get-ChildItem target/release/bundle/msi -Filter *.msi | Select-Object -First 1
+          $msi = New-Object -ComObject WindowsInstaller.Installer
+          $db = $msi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $msi, @($installer.FullName, 0))
+          $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property = 'UpgradeCode'"))
+          $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+          $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+          if ($null -eq $record) { Write-Output "::error::$($installer.Name) has no UpgradeCode property"; exit 1 }
+          $actual = $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @(1)).Trim('{}')
+          Write-Output "$($installer.Name): UpgradeCode {$actual} (expected {$expected})"
+          if ($actual -ne $expected) { Write-Output "::error::$($installer.Name) carries UpgradeCode {$actual}, expected {$expected}"; exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}
@@ -115,7 +140,11 @@ jobs:
             echo "::error::Expected a .deb and an .msi, found: ${files[*]}"
             exit 1
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $TAG is already published: its assets are not replaced. Release a new version instead."
+              exit 1
+            fi
             gh release upload "$TAG" "${files[@]}" --clobber
           else
             gh release create "$TAG" "${files[@]}" --draft --verify-tag \

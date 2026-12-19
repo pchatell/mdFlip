@@ -148,7 +148,7 @@ Conventional Commits with the work item first in the description (`feat(files): 
 | `docs` | Generated documentation blocks up to date, mapped code changed with its document (`cargo xtask docs check`) |
 | `acceptance-gate` | Merges the reports, enforces 100 % |
 
-`release.yml` runs on the `vX.Y.Z` tags (ADR 0008): it checks that the tag matches the workspace version, builds the `.deb` on Linux and the `.msi` on Windows with the installer size budget, and attaches them to a draft GitHub Release. The owner runs the `@manual` scenarios of [release-checklist.md](release-checklist.md) on the draft, then publishes it. Installers are unsigned and there is no auto-update.
+`release.yml` runs on the `vX.Y.Z` tags (ADR 0008): it checks that the tagged commit is on `main` and that the tag matches the workspace version, builds the `.deb` on Linux and the `.msi` on Windows with the installer size budget, checks that the `.msi` carries the pinned upgrade code, and attaches them to a draft GitHub Release (a rerun never touches a published release). The owner runs the `@manual` scenarios of [release-checklist.md](release-checklist.md) on the draft, then publishes it. Installers are unsigned and there is no auto-update.
 
 Still to come: `perf` (benchmarks and timings, with `ComrakRenderer` and the first timed `@e2e` test).
 

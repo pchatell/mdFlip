@@ -10,11 +10,11 @@ Story #35 asks for an installer per platform, `.msi` on Windows and `.deb` on Li
 
 ## Decision
 
-- **Trigger**: `release.yml` runs on `v*` tags only (tags are pushed on `main`, ADR 0004). A first job fails when the tag differs from `v` + the workspace version, so an installer never carries another version than its release.
+- **Trigger**: `release.yml` runs on `v*` tags only (tags are pushed on `main`, ADR 0004). A first job fails when the tagged commit is not reachable from `origin/main`, or when the tag differs from `v` + the workspace version, so an installer is always built from `main` and never carries another version than its release.
 - **Build**: the same steps as the `build` CI job on `ubuntu-latest` and `windows-latest`, size budget included. The steps are copied rather than shared, so that this story does not change `ci.yml`.
-- **Publication**: the installers go to a **draft** GitHub Release, created with the `gh` CLI and the job's `GITHUB_TOKEN` (`contents: write` on that job only). No third-party release action. A rerun replaces the assets of the existing draft.
+- **Publication**: the installers go to a **draft** GitHub Release, created with the `gh` CLI and the job's `GITHUB_TOKEN` (`contents: write` on that job only). No third-party release action. A rerun replaces the assets of the existing draft, and fails if that release is already published, so a published release never changes.
 - **Acceptance**: both scenarios are `@manual`, checked on the draft from `docs/release-checklist.md` before the owner publishes it.
-- **Metadata**: a long description for the `.deb`, and the MSI upgrade code pinned to the value Tauri derives from the product name, guarded by a unit test.
+- **Metadata**: a long description for the `.deb`, and the MSI upgrade code pinned to the value Tauri derives from the product name (UUID v5 of `MdFlip.exe.app.x64` in the DNS namespace), guarded by a unit test on the config and by a release step that reads the `UpgradeCode` property of the built `.msi`.
 
 ## Consequences
 
