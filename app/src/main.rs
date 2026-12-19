@@ -60,6 +60,39 @@ mod tests {
     }
 
     #[test]
+    fn the_installers_are_a_deb_and_an_msi() {
+        let config = read_json("tauri.conf.json");
+        assert_eq!(config["bundle"]["active"], true);
+        assert_eq!(config["bundle"]["targets"], serde_json::json!(["deb", "msi"]));
+    }
+
+    #[test]
+    fn the_system_menu_entry_has_a_name_an_icon_and_a_category() {
+        let config = read_json("tauri.conf.json");
+        assert_eq!(config["productName"], "MdFlip");
+        assert_eq!(config["mainBinaryName"], "mdflip");
+        assert_eq!(config["bundle"]["category"], "Productivity");
+        let icons = config["bundle"]["icon"].as_array().expect("icon list");
+        for icon in icons {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(icon.as_str().expect("icon path"));
+            assert!(path.is_file(), "missing icon {}", path.display());
+        }
+        assert!(icons.iter().any(|icon| icon == "icons/icon.ico"));
+    }
+
+    #[test]
+    fn the_msi_upgrade_code_is_pinned() {
+        // A new upgrade code would install a second MdFlip next to the first
+        // instead of replacing it, and uninstall would leave the old entry.
+        let config = read_json("tauri.conf.json");
+        assert_eq!(
+            config["bundle"]["windows"]["wix"]["upgradeCode"],
+            "af71dbfe-82c5-57a6-911c-c690ff403a56"
+        );
+    }
+
+    #[test]
     fn the_default_capability_grants_nothing() {
         let capability = read_json("capabilities/default.json");
         assert_eq!(capability["windows"], serde_json::json!(["main"]));

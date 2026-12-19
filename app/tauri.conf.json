@@ -31,6 +31,10 @@
     "targets": ["deb", "msi"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "category": "Productivity",
-    "shortDescription": "Markdown viewer and editor"
+    "shortDescription": "Markdown viewer and editor",
+    "longDescription": "MdFlip shows Markdown files as a rendered preview and lets you flip to a source editor.",
+    "windows": {
+      "wix": { "upgradeCode": "af71dbfe-82c5-57a6-911c-c690ff403a56" }
+    }
   }
 }
