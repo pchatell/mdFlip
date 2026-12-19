@@ -45,9 +45,9 @@ All agents read [CLAUDE.md](../CLAUDE.md). Models are set in `claude_args` of ea
 | --- | --- | --- | --- |
 | Clarification | A scenario that cannot be tested as written, a missing or contradicting rule | A comment on the issue with the readings and a recommendation, `status:needs-clarification` | Edits the issue or comments; the ticket goes back to `status:ready` |
 | Decision | A sizing choice, as listed in `CLAUDE.md` | A `type:decision` issue with options, recommendation and draft ADR, `status:needs-decision` on the ticket | Comments `/decide <option>` |
-| Approval | `risk:high` from `xtask risk` or the reviewer | A review request with the summary, the reasons and where to look | Approves, requests changes, or comments on lines; changes and comments go to the developer, who answers in each thread |
+| Approval | `risk:high` from `xtask risk` or the reviewer | A review request with the summary, the reasons and where to look | Approves (an approving review, or a `/approve` comment on the pull request), requests changes, or comments on lines; changes and comments go to the developer, who answers in each thread |
 
-CI failures, review findings and merge conflicts never reach the owner: the developer fixes them, at most 3 runs, then the ticket goes to `status:blocked` and shows in the digest. The reviewer reads the earlier threads first and does not raise again a point the owner answered. Approve the pull request rather than merging it by hand: the merge gate squashes it, posts the traceability matrix and starts the next ticket.
+CI failures, review findings and merge conflicts never reach the owner: the developer fixes them, at most 3 runs, then the ticket goes to `status:blocked` and shows in the digest. The reviewer reads the earlier threads first and does not raise again a point the owner answered. Approve the pull request rather than merging it by hand (GitHub refuses an approving review on a pull request opened under your own name, so comment `/approve` there): the merge gate squashes it, posts the traceability matrix and starts the next ticket.
 
 ## Risk
 

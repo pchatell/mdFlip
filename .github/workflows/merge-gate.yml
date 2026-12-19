@@ -47,10 +47,21 @@ jobs:
 
           approved=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
             "[.[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\")] | last | (.state == \"APPROVED\" and .commit_id == \"$sha\")")
+          if [ "$approved" != true ]; then
+            # The owner cannot approve a pull request opened under their own name: a `/approve`
+            # comment counts, if written after CI started on the latest commit (agents cannot
+            # backdate that, unlike a commit date).
+            pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[].created_at] | min // empty')
+            if [ -n "$pushed" ]; then
+              approved=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+                "any(.[]; .user.login == \"$OWNER\" and (.body | startswith(\"/approve\")) and .created_at > \"$pushed\")")
+            fi
+          fi
           low=$(jq 'index("risk:low") != null' <<<"$labels")
           if [ "$approved" != true ]; then
             if [ "$low" != true ] || [ "${{ vars.AGENTS_AUTOMERGE }}" != true ]; then
-              refuse "It needs the owner's approval on its latest commit."
+              refuse "It needs the owner's approval on its latest commit (an approving review, or a \`/approve\` comment)."
             fi
           fi
 
