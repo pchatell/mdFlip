@@ -8,7 +8,7 @@ See [docs/architecture.md](docs/architecture.md) for the architecture and [docs/
 - Node 22 (`.nvmrc`) and pnpm 10 (`corepack enable`), then `pnpm install`.
 - GitHub CLI authenticated (`gh auth login`) for `cargo xtask features`.
 - Linux: the WebKitGTK development files (`libwebkit2gtk-4.1-dev` on Debian and Ubuntu). Windows: WebView2 (preinstalled on Windows 10 and 11) and the MSVC build tools.
-- For the `@e2e` scenarios (Linux): `xvfb`, the WebKitGTK WebDriver (`webkitgtk-webdriver`, or `webkit2gtk-driver` up to Ubuntu 24.04) and `cargo install tauri-driver --locked`.
+- For the `@e2e` scenarios (Linux): `xvfb`, the WebKitGTK WebDriver (`webkitgtk-webdriver`, or `webkit2gtk-driver` up to Ubuntu 24.04) and `cargo install tauri-driver --version 2.2.0 --locked` (the version pinned in CI).
 
 ## Run and build the app
 
