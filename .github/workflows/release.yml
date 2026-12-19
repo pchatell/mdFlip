@@ -1,0 +1,128 @@
+# Builds the installers of a release and attaches them to a draft GitHub Release.
+# Runs on the version tags pushed on main (vX.Y.Z). The owner checks the
+# @manual scenarios on the draft (docs/release-checklist.md), then publishes it.
+# See "CI/CD GitHub Actions" in docs/architecture.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag matches the workspace version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match the workspace version $version (expected v$version)"
+            exit 1
+          fi
+          echo "Releasing $TAG"
+
+  installers:
+    name: installers (${{ matrix.os }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: WebKitGTK (the app links it)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the installers
+        run: pnpm tauri build
+      - name: Installer size budget (< 10 MB)
+        shell: bash
+        run: |
+          budget=10000000
+          mapfile -t installers < <(find target/release/bundle -type f \( -name '*.deb' -o -name '*.msi' \))
+          if [ "${#installers[@]}" -eq 0 ]; then
+            echo "::error::No installer found under target/release/bundle"
+            exit 1
+          fi
+          status=0
+          for installer in "${installers[@]}"; do
+            size=$(wc -c <"$installer")
+            echo "$installer: $size bytes (budget $budget)"
+            echo "- \`$(basename "$installer")\`: $size bytes" >>"$GITHUB_STEP_SUMMARY"
+            if [ "$size" -ge "$budget" ]; then
+              echo "::error::$installer is over the 10 MB budget"
+              status=1
+            fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+  draft:
+    name: draft release
+    needs: installers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+      - name: Attach the installers to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -t files < <(find installers -type f \( -name '*.deb' -o -name '*.msi' \) | sort)
+          deb=0
+          msi=0
+          for file in "${files[@]}"; do
+            case "$file" in
+              *.deb) deb=$((deb + 1)) ;;
+              *.msi) msi=$((msi + 1)) ;;
+            esac
+          done
+          if [ "$deb" -eq 0 ] || [ "$msi" -eq 0 ]; then
+            echo "::error::Expected a .deb and an .msi, found: ${files[*]}"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --draft --verify-tag \
+              --title "MdFlip ${TAG#v}" \
+              --notes "Installers for Windows (.msi) and Linux (.deb). Unsigned. Check docs/release-checklist.md before publishing."
+          fi
+          {
+            echo "### Draft release $TAG"
+            for file in "${files[@]}"; do echo "- \`$(basename "$file")\`"; done
+          } >>"$GITHUB_STEP_SUMMARY"
