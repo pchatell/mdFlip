@@ -33,36 +33,88 @@ jobs:
   merge:
     runs-on: ubuntu-latest
     steps:
-      - name: Check and merge
-        id: merge
+      - name: Read the pull request
+        id: pr
         run: |
           set -euo pipefail
           gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          echo "sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r .head.ref "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0
+      - name: Check and merge
+        id: merge
+        env:
+          PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
+          HEAD: ${{ steps.pr.outputs.head }}
+        run: |
+          set -euo pipefail
           sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
-          refuse() { gh api "repos/$REPO/issues/$PR/comments" -f body="Merge gate: not merged. $1" >/dev/null; echo "::notice::$1"; exit 0; }
+          say() { gh api "repos/$REPO/issues/$PR/comments" -f body="Merge gate: $1" >/dev/null; echo "::notice::$1"; exit 0; }
+          refuse() { say "not merged. $1"; }
           [ "$(jq -r .state "$RUNNER_TEMP/pr.json")" = open ] || refuse "The pull request is not open."
           [ "$(jq -r .base.ref "$RUNNER_TEMP/pr.json")" = develop ] || refuse "Agents only merge into develop."
           labels=$(jq '[.labels[].name]' "$RUNNER_TEMP/pr.json")
           jq -e 'index("agent:paused")' <<<"$labels" >/dev/null && refuse "The pull request is paused."
 
-          approved=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
-            "[.[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\")] | last | (.state == \"APPROVED\" and .commit_id == \"$sha\")")
-          if [ "$approved" != true ]; then
-            # The owner cannot approve a pull request opened under their own name: a `/approve`
-            # comment counts, if written after CI started on the latest commit (agents cannot
-            # backdate that, unlike a commit date).
-            pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
-              --jq '[.workflow_runs[].created_at] | min // empty')
-            if [ -n "$pushed" ]; then
-              approved=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
-                "any(.[]; .user.login == \"$OWNER\" and (.body | test(\"^/approve(\\\\s|$)\")) and .created_at > \"$pushed\")")
-            fi
+          # The owner's latest verdict: an approving review (dismissed ones included, since a push
+          # dismisses them), a changes request, or a `/approve` comment. GitHub refuses an approving
+          # review on a pull request opened under the owner's name, hence the comment.
+          gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
+            "[.[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\") | {id, at: .submitted_at, sha: .commit_id, state}]" > reviews.json
+          gh api "repos/$REPO/issues/$PR/timeline?per_page=100" --jq \
+            '[.[] | select(.event == "review_dismissed" and .dismissed_review.state == "approved") | .dismissed_review.review_id]' > dismissed.json
+          jq --slurpfile d dismissed.json \
+            '[.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.state == "DISMISSED" and (.id as $i | $d[0] | index($i))))
+              | {at, sha, approve: (.state != "CHANGES_REQUESTED")}]' reviews.json > verdicts.json
+          # A `/approve` comment approves the latest commit whose CI started before it (agents
+          # cannot backdate that, unlike a commit date).
+          gh api "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '[.[].sha] | reverse | .[]' > commits.txt
+          for at in $(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+              ".[] | select(.user.login == \"$OWNER\" and (.body | test(\"^/approve(\\\\s|$)\"))) | .created_at"); do
+            while read -r commit; do
+              pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$commit&event=pull_request&per_page=100" \
+                --jq '[.workflow_runs[].created_at] | min // empty')
+              if [ -n "$pushed" ] && [[ "$pushed" < "$at" ]]; then
+                jq --arg at "$at" --arg sha "$commit" '. + [{at: $at, sha: $sha, approve: true}]' verdicts.json > v.json && mv v.json verdicts.json
+                break
+              fi
+            done < commits.txt
+          done
+          approved_sha=$(jq -r 'sort_by(.at) | last | select(.approve) | .sha // empty' verdicts.json)
+          # The approval holds for a later head when the pull request's own change is the same:
+          # a merge of develop into the branch keeps it.
+          fingerprint() { git diff "$(git merge-base origin/develop "$1")" "$1" | git patch-id --stable | cut -d' ' -f1; }
+          approved=false
+          if [ "$approved_sha" = "$sha" ]; then
+            approved=true
+          elif [ -n "$approved_sha" ] && git cat-file -e "$approved_sha^{commit}" 2>/dev/null \
+              && [ "$(fingerprint "$approved_sha")" = "$(fingerprint "$sha")" ]; then
+            approved=true
           fi
           low=$(jq 'index("risk:low") != null' <<<"$labels")
           if [ "$approved" != true ]; then
             if [ "$low" != true ] || [ "${{ vars.AGENTS_AUTOMERGE }}" != true ]; then
-              refuse "It needs the owner's approval on its latest commit (an approving review, or a \`/approve\` comment)."
+              refuse "It needs the owner's approval of its current change (an approving review, or a \`/approve\` comment)."
             fi
+          fi
+
+          # GitHub requires the branch up to date with develop: merge develop into it, pushed with
+          # AGENTS_PUSH_TOKEN so CI runs again. The reviewer and the approval carry over while the
+          # pull request's own change stays the same; this gate runs again once CI is green.
+          if ! git merge-base --is-ancestor origin/develop HEAD; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if ! git merge --no-edit origin/develop; then
+              git merge --abort
+              gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
+                -f "client_payload[reason]=The pull request has a merge conflict with develop. Merge origin/develop into the branch with a regular merge commit (no rebase, no force push), resolve each conflict keeping the intent of both sides, rebuild generated blocks with \`cargo xtask docs generate\`, and run the checks of the files you touched." >/dev/null
+              refuse "It conflicts with develop: a fix run merges develop into the branch."
+            fi
+            git -c http.https://github.com/.extraheader= push "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "HEAD:$HEAD"
+            say "brought up to date with develop. It merges once CI is green again, without a new approval while its own change stays the same."
           fi
 
           runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '[.check_runs[] | {name, conclusion}]')
@@ -70,7 +122,6 @@ jobs:
             conclusion=$(jq -r --arg n "$check" '[.[] | select(.name == $n)] | last | .conclusion // "missing"' <<<"$runs")
             [ "$conclusion" = success ] || refuse "Check \`$check\` is $conclusion."
           done
-
           # GitHub requires every conversation resolved. Reviewer findings never wait on the
           # owner, except an owner-input one the owner has not answered yet.
           # shellcheck disable=SC2016 # GraphQL variables, not shell ones

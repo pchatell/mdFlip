@@ -40,8 +40,25 @@ jobs:
         with:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0
-      - uses: Swatinem/rust-cache@v2
+      - name: Same change as the last cleared review?
+        id: fp
+        run: |
+          set -euo pipefail
+          # The pull request's own change, whatever develop did since: a merge of develop into
+          # the branch keeps it. A change the reviewer already cleared goes straight to the gate.
+          fp=$(git diff "$(git merge-base origin/develop HEAD)" HEAD | git patch-id --stable | cut -d' ' -f1)
+          echo "fp=$fp" >> "$GITHUB_OUTPUT"
+          cleared=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+            "any(.[]; .user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- harness:reviewed $fp -->\")))")
+          if [ -n "$fp" ] && [ "$cleared" = true ]; then
+            echo "The reviewer already cleared this change ($fp): straight to the merge gate."
+            gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.fp.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@v2
       - name: Deterministic risk
+        if: steps.fp.outputs.skip != 'true'
         id: risk
         env:
           PR_BRANCH: ${{ steps.pr.outputs.head }}
@@ -54,6 +71,7 @@ jobs:
           echo "risk=$(jq -r .risk risk.json)" >> "$GITHUB_OUTPUT"
           gh api "repos/$REPO/issues/$PR/comments" -F body=@risk.md >/dev/null
       - id: claude
+        if: steps.fp.outputs.skip != 'true'
         uses: anthropics/claude-code-action@v1
         with:
           # Agent runs are started by the harness through repository_dispatch (GITHUB_TOKEN).
@@ -73,6 +91,7 @@ jobs:
             a point the owner answered or decided, and do not repeat a finding already addressed.
             Do not post anything: answer with the verdict, the workflow publishes it as a review.
       - name: Publish the review
+        if: steps.fp.outputs.skip != 'true'
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
           SHA: ${{ steps.pr.outputs.sha }}
@@ -95,9 +114,11 @@ jobs:
             gh api "repos/$REPO/pulls/$PR/reviews" --input flat.json >/dev/null
           fi
       - name: Apply the verdict
+        if: steps.fp.outputs.skip != 'true'
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
           DETERMINISTIC: ${{ steps.risk.outputs.risk }}
+          CLEARED: "<!-- harness:reviewed ${{ steps.fp.outputs.fp }} -->"
         run: |
           set -euo pipefail
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
@@ -129,6 +150,7 @@ jobs:
           done
           gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$risk" >/dev/null
           if [ "$risk" = low ] && [ "$owner_input" -eq 0 ] && [ "${{ vars.AGENTS_AUTOMERGE }}" = true ]; then
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$(printf '%s\nReviewed: ready for the merge gate.' "$CLEARED")" >/dev/null
             gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
             exit 0
           fi
@@ -151,6 +173,7 @@ jobs:
             jq -r '.focus[] | "- " + .' <<<"$VERDICT"
             echo
             echo "Approve to merge (or comment \`/approve\`), or request changes or comment on lines: your comments go back to the developer."
+            echo "$CLEARED"
           } > ask.md
           gh api "repos/$REPO/issues/$PR/comments" -F body=@ask.md >/dev/null
           gh api "repos/$REPO/pulls/$PR/requested_reviewers" -f "reviewers[]=$OWNER" >/dev/null 2>&1 || true
