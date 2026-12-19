@@ -74,8 +74,8 @@ mod tests {
         assert_eq!(config["bundle"]["category"], "Productivity");
         let icons = config["bundle"]["icon"].as_array().expect("icon list");
         for icon in icons {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(icon.as_str().expect("icon path"));
+            let path =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(icon.as_str().expect("icon path"));
             assert!(path.is_file(), "missing icon {}", path.display());
         }
         assert!(icons.iter().any(|icon| icon == "icons/icon.ico"));
