@@ -1,10 +1,17 @@
 //! MdFlip desktop app: the composition root.
 //!
-//! It opens the main window declared in `tauri.conf.json`. There is no plugin
-//! and no IPC command yet: the window loads the UI and grants it nothing.
+//! It opens the main window declared in `tauri.conf.json`, registers the
+//! dialog plugin (used from Rust only) and the IPC commands of `commands`.
+//! The window's capability grants the webview no plugin permission.
 
 // No console window next to the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod dialog;
+
+use mdflip_application::Session;
+use std::sync::Mutex;
 
 fn main() {
     if let Err(error) = run() {
@@ -15,7 +22,11 @@ fn main() {
 
 /// Builds the app and runs its event loop until the last window closes.
 fn run() -> tauri::Result<()> {
-    tauri::Builder::default().run(tauri::generate_context!())
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Mutex::new(Session::new()))
+        .invoke_handler(tauri::generate_handler![commands::open_document])
+        .run(tauri::generate_context!())
 }
 
 #[cfg(test)]
