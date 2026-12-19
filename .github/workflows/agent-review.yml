@@ -62,7 +62,7 @@ jobs:
           claude_args: >-
             --model claude-sonnet-5-5 --max-turns 80
             --allowedTools "Bash(gh:*),Bash(git:*),Bash(cargo xtask:*),Read,Glob,Grep"
-            --json-schema '{"type":"object","properties":{"risk":{"enum":["low","high"]},"reasons":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"enum":["must-fix","suggestion"]},"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}},"required":["severity","text"]}},"focus":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["risk","reasons","findings","focus","summary"]}'
+            --json-schema '{"type":"object","properties":{"risk":{"enum":["low","high"]},"reasons":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"enum":["must-fix","suggestion","owner-input"]},"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}},"required":["severity","text"]}},"focus":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["risk","reasons","findings","focus","summary"]}'
           prompt: |
             You are the REVIEWER of the MdFlip harness. Read CLAUDE.md, then follow
             .claude/skills/review-pr/SKILL.md for pull request #${{ env.PR }} of ${{ env.REPO }}.
@@ -101,11 +101,25 @@ jobs:
         run: |
           set -euo pipefail
           issue=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<<"$(jq -r .body "$RUNNER_TEMP/pr.json")" | head -1 | grep -oE '[0-9]+' || true)
-          must_fix=$(jq '[.findings[] | select(.severity == "must-fix")] | length' <<<"$VERDICT")
+          count() { jq --arg s "$1" '[.findings[] | select(.severity == $s)] | length' <<<"$VERDICT"; }
+          list() { jq -r --arg s "$1" '[.findings[] | select(.severity == $s) | "- \(.file // "")\(if .line then ":\(.line)" else "" end) \(.text)"] | join("\n")' <<<"$VERDICT"; }
+          must_fix=$(count must-fix); suggestions=$(count suggestion); owner_input=$(count owner-input)
+          # Must-fix and suggestion findings never wait on the owner: the developer handles them
+          # and the fix run resolves their threads. Suggestions alone get one uncounted run.
           if [ "$must_fix" -gt 0 ]; then
-            jq -r '"The reviewer asks for these fixes:\n" + ([.findings[] | select(.severity == "must-fix") | "- \(.file // "")\(if .line then ":\(.line)" else "" end) \(.text)"] | join("\n"))' <<<"$VERDICT" > fixes.md
+            { echo "The reviewer asks for these fixes:"; list must-fix
+              if [ "$suggestions" -gt 0 ]; then echo; echo "And makes these suggestions (apply each, or reply why not):"; list suggestion; fi
+            } > fixes.md
             gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
               -f "client_payload[reason]=$(cat fixes.md)" >/dev/null
+            exit 0
+          fi
+          suggested=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq 'any(.[]; .body | contains("<!-- harness:suggestions-run -->"))')
+          if [ "$suggestions" -gt 0 ] && [ "$suggested" != true ]; then
+            { echo "The reviewer makes these suggestions (apply each, or reply why not):"; list suggestion; } > fixes.md
+            gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
+              -f "client_payload[kind]=suggestions" -f "client_payload[reason]=$(cat fixes.md)" >/dev/null
             exit 0
           fi
           risk=$(jq -r .risk <<<"$VERDICT")
@@ -114,7 +128,7 @@ jobs:
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" >/dev/null 2>&1 || true
           done
           gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risk:$risk" >/dev/null
-          if [ "$risk" = low ] && [ "${{ vars.AGENTS_AUTOMERGE }}" = true ]; then
+          if [ "$risk" = low ] && [ "$owner_input" -eq 0 ] && [ "${{ vars.AGENTS_AUTOMERGE }}" = true ]; then
             gh api "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR" >/dev/null
             exit 0
           fi
@@ -124,6 +138,11 @@ jobs:
             echo
             jq -r '.summary' <<<"$VERDICT"
             echo
+            if [ "$owner_input" -gt 0 ]; then
+              echo "**Your answer is needed** (reply in the review thread):"
+              list owner-input
+              echo
+            fi
             echo "**Why**"
             sed -n '3,$p' risk.md
             jq -r '.reasons[] | "- " + .' <<<"$VERDICT"

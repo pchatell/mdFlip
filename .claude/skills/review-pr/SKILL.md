@@ -43,6 +43,6 @@ Do not post anything yourself: answer with the verdict below, and the workflow p
 ```
 
 - `risk`: `high` if the deterministic check said high (you cannot lower it) or if you found a reason above; otherwise `low`.
-- `findings`: `must-fix` defects send the pull request back to the developer before anything else; `suggestion` ones are left to the developer. Give `file` (path from the repository root) and `line` (line number in the new version of the file, on a line the pull request changed) whenever the finding is about a place in the code; a finding without them goes into the review body.
+- `findings`: `must-fix` defects send the pull request back to the developer before anything else; the developer applies each `suggestion` or replies why not, and the harness then resolves the thread. Neither waits on the owner. Use `owner-input` only for a question that the owner alone can answer, such as a product choice or a trade-off that neither the issue nor an ADR settles; never for code quality. It goes in the request to the owner, and its thread stays open until the owner answers. Give `file` (path from the repository root) and `line` (line number in the new version of the file, on a line the pull request changed) whenever the finding is about a place in the code; a finding without them goes into the review body.
 - Each `text` stands on its own in a review thread: what is wrong, why, and what to do.
 - `reasons` and `focus` are what the owner reads first: plain, specific, with file names.
