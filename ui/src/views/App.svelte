@@ -1,6 +1,6 @@
-<!-- Root view: the Open and Recent files buttons, the raw text of the document
+<!-- Root view: the Open and Recent files buttons, the preview of the document
      and an error banner.
-     The preview, the editor and the mode toggle arrive with their stories. -->
+     The editor and the mode toggle arrive with their stories. -->
 <script lang="ts">
   import { afterOpen, afterRecentOpen, emptyScreen, type Screen } from "../core";
   import type { DocumentGateway } from "../gateways";
@@ -40,7 +40,10 @@
     <p class="error" role="alert">{screen.error}</p>
   {/if}
   {#if screen.document}
-    <pre class="content" aria-label="Document content">{screen.document.content}</pre>
+    <!-- The only HTML injected: rendered and sanitized by the backend
+         (ammonia), and the CSP forbids inline scripts (ADR 0009). -->
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+    <article class="preview" aria-label="Document preview">{@html screen.document.html}</article>
   {:else}
     <p class="empty">Open a Markdown file to read it.</p>
   {/if}
@@ -60,10 +63,7 @@
     padding: 2rem;
   }
 
-  .content {
-    margin: 0;
-    font-family: var(--font-code);
-    white-space: pre-wrap;
+  .preview {
     overflow-wrap: anywhere;
   }
 

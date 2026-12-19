@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Screen } from "./document";
 import { afterRecentOpen, fileNameOf, toRecentFiles } from "./recent-files";
 
-const notes = { path: "/docs/notes.md", fileName: "notes.md", content: "# Notes" };
+const notes = {
+  path: "/docs/notes.md",
+  fileName: "notes.md",
+  content: "# Notes",
+  html: "<h1>Notes</h1>\n",
+};
 const showingNotes: Screen = { document: notes, error: null };
 
 describe("fileNameOf", () => {
@@ -65,7 +70,7 @@ describe("afterRecentOpen", () => {
         error: { kind: "CannotRead", fileName: "a.md" },
       }),
     ).toEqual({ document: notes, error: 'The file "a.md" cannot be read.' });
-    const other = { path: "/docs/a.md", fileName: "a.md", content: "# A" };
+    const other = { path: "/docs/a.md", fileName: "a.md", content: "# A", html: "<h1>A</h1>\n" };
     expect(afterRecentOpen(showingNotes, { status: "opened", document: other })).toEqual({
       document: other,
       error: null,

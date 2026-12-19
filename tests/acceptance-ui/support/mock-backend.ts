@@ -1,7 +1,11 @@
 import type { Page } from "@playwright/test";
 
-/** What the mocked backend holds for a file name. */
-export type MockFile = { content: string } | { error: "NotFound" | "CannotRead" | "NotUtf8" };
+/**
+ * What the mocked backend holds for a file name: its text and the HTML the
+ * real renderer gives for it, or the error reading it gives.
+ */
+export type MockFile =
+  { content: string; html: string } | { error: "NotFound" | "CannotRead" | "NotUtf8" };
 
 type Reply = { ok: unknown } | { err: unknown };
 
@@ -74,11 +78,16 @@ export class MockBackend {
       return { err: { kind: file.error, fileName: name, path } };
     }
     this.addRecent(name);
-    return { ok: { path, fileName: name, content: file.content } };
+    return { ok: { path, fileName: name, content: file.content, html: file.html } };
   }
 
   addFile(name: string, file: MockFile): void {
     this.files.set(name, file);
+  }
+
+  /** Whether `addFile` was called for `name`. */
+  hasFile(name: string): boolean {
+    return this.files.has(name);
   }
 
   /** The file the user will pick in the next open dialog. */
@@ -97,6 +106,8 @@ export class MockBackend {
       return { err: { kind: file.error, fileName: name } };
     }
     this.addRecent(name);
-    return { ok: { path: pathOf(name), fileName: name, content: file.content } };
+    return {
+      ok: { path: pathOf(name), fileName: name, content: file.content, html: file.html },
+    };
   }
 }
