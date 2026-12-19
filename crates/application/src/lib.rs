@@ -6,8 +6,10 @@
 
 mod open_document;
 mod ports;
+mod recent_files;
 mod session;
 
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
-pub use ports::{FilePicker, FileStore};
+pub use ports::{FilePicker, FileStore, SettingsError, SettingsStore};
+pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use session::Session;

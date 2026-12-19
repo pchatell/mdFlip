@@ -1,8 +1,10 @@
-<!-- Root view: an Open button, the raw text of the document and an error banner.
+<!-- Root view: the Open and Recent files buttons, the raw text of the document
+     and an error banner.
      The preview, the editor and the mode toggle arrive with their stories. -->
 <script lang="ts">
-  import { afterOpen, emptyScreen, type Screen } from "../core";
+  import { afterOpen, afterRecentOpen, emptyScreen, type Screen } from "../core";
   import type { DocumentGateway } from "../gateways";
+  import RecentFilesMenu from "./RecentFilesMenu.svelte";
 
   let { gateway }: { gateway: DocumentGateway } = $props();
 
@@ -17,10 +19,20 @@
       opening = false;
     }
   }
+
+  async function openRecent(path: string) {
+    opening = true;
+    try {
+      screen = afterRecentOpen(screen, await gateway.openRecentFile(path));
+    } finally {
+      opening = false;
+    }
+  }
 </script>
 
 <header class="toolbar">
   <button type="button" onclick={open} disabled={opening}>Open</button>
+  <RecentFilesMenu {gateway} disabled={opening} onpick={openRecent} />
 </header>
 
 <main class="page">

@@ -3,3 +3,4 @@
  * Depends on nothing else in `ui/src` (checked by dependency-cruiser).
  */
 export * from "./document";
+export * from "./recent-files";

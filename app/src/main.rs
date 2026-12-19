@@ -1,7 +1,8 @@
 //! MdFlip desktop app: the composition root.
 //!
 //! It opens the main window declared in `tauri.conf.json`, registers the
-//! dialog plugin (used from Rust only) and the IPC commands of `commands`.
+//! dialog plugin (used from Rust only) and the IPC commands of `commands`,
+//! and keeps the settings in `settings.json` in the app config folder.
 //! The window's capability grants the webview no plugin permission.
 
 // No console window next to the app on Windows release builds.
@@ -10,8 +11,11 @@
 mod commands;
 mod dialog;
 
+use commands::{NoSettingsFolder, SettingsState};
 use mdflip_application::Session;
+use mdflip_infrastructure::JsonSettingsStore;
 use std::sync::Mutex;
+use tauri::Manager as _;
 
 fn main() {
     if let Err(error) = run() {
@@ -26,7 +30,22 @@ fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Session::new()))
         .manage(commands::OpenDialogGuard::default())
-        .invoke_handler(tauri::generate_handler![commands::open_document])
+        .setup(|app| {
+            let settings = match app.path().app_config_dir() {
+                Ok(folder) => SettingsState::new(JsonSettingsStore::new(folder.join("settings.json"))),
+                Err(error) => {
+                    eprintln!("MdFlip: no config folder, settings are not kept: {error}");
+                    SettingsState::new(NoSettingsFolder(error.to_string()))
+                }
+            };
+            app.manage(settings);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::open_document,
+            commands::list_recent_files,
+            commands::open_recent_file
+        ])
         .run(tauri::generate_context!())
 }
 

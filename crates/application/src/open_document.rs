@@ -33,6 +33,10 @@ impl std::error::Error for OpenFailure {}
 pub struct ChosenDocument(Document);
 
 impl ChosenDocument {
+    pub(crate) fn new(document: Document) -> Self {
+        Self(document)
+    }
+
     /// Displays the document; returns it as now displayed.
     pub fn show(self, session: &mut Session) -> &Document {
         session.show(self.0)
@@ -77,7 +81,7 @@ impl<'a, P: FilePicker + ?Sized, S: FileStore + ?Sized> OpenDocument<'a, P, S> {
             return Ok(None);
         };
         match self.store.read_to_string(&path) {
-            Ok(content) => Ok(Some(ChosenDocument(Document::new(path, content)))),
+            Ok(content) => Ok(Some(ChosenDocument::new(Document::new(path, content)))),
             Err(error) => Err(OpenFailure { path, error }),
         }
     }

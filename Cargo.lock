@@ -2061,6 +2061,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
 ]
 
 [[package]]
@@ -2080,6 +2081,8 @@ version = "0.1.0"
 dependencies = [
  "mdflip-application",
  "mdflip-domain",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
