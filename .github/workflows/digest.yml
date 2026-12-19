@@ -13,6 +13,7 @@ permissions:
 env:
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   REPO: ${{ github.repository }}
+  OWNER: ${{ github.repository_owner }}
   TITLE: "Harness digest"
 
 jobs:
@@ -36,5 +37,11 @@ jobs:
             gh api "repos/$REPO/issues" -f title="$TITLE" -F body=@digest.md -f "labels[]=type:tech" >/dev/null
           else
             gh api -X PATCH "repos/$REPO/issues/$number" -F body=@digest.md >/dev/null
-            gh api "repos/$REPO/issues/$number/comments" -f body="Digest updated." >/dev/null
+            # Mention the owner only when something waits on them, so the mail means something.
+            waiting=$(gh api "repos/$REPO/issues?state=open&assignee=$OWNER&per_page=100" --jq 'length')
+            if [ "$waiting" -gt 0 ]; then
+              gh api "repos/$REPO/issues/$number/comments" -f body="Digest updated. @$OWNER $waiting item(s) wait on you: https://github.com/$REPO/issues?q=is%3Aopen+assignee%3A$OWNER" >/dev/null
+            else
+              gh api "repos/$REPO/issues/$number/comments" -f body="Digest updated. Nothing waits on the owner." >/dev/null
+            fi
           fi
