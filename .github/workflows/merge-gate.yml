@@ -65,17 +65,20 @@ jobs:
           # The owner's latest verdict: an approving review (dismissed ones included, since a push
           # dismisses them), a changes request, or a `/approve` comment. GitHub refuses an approving
           # review on a pull request opened under the owner's name, hence the comment.
-          gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
-            "[.[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\") | {id, at: .submitted_at, sha: .commit_id, state}]" > reviews.json
-          gh api "repos/$REPO/issues/$PR/timeline?per_page=100" --jq \
-            '[.[] | select(.event == "review_dismissed" and .dismissed_review.state == "approved") | .dismissed_review.review_id]' > dismissed.json
+          # Every list is paginated: one object per line, gathered with jq -s.
+          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
+            ".[] | select(.user.login == \"$OWNER\" and .state != \"COMMENTED\") | {id, at: .submitted_at, sha: .commit_id, state}" \
+            | jq -s . > reviews.json
+          gh api --paginate "repos/$REPO/issues/$PR/timeline?per_page=100" --jq \
+            '.[] | select(.event == "review_dismissed" and .dismissed_review.state == "approved") | .dismissed_review.review_id' \
+            | jq -s . > dismissed.json
           jq --slurpfile d dismissed.json \
             '[.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.state == "DISMISSED" and (.id as $i | $d[0] | index($i))))
               | {at, sha, approve: (.state != "CHANGES_REQUESTED")}]' reviews.json > verdicts.json
           # A `/approve` comment approves the latest commit whose CI started before it (agents
           # cannot backdate that, unlike a commit date).
-          gh api "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '[.[].sha] | reverse | .[]' > commits.txt
-          for at in $(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+          gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].sha' | tac > commits.txt
+          for at in $(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
               ".[] | select(.user.login == \"$OWNER\" and (.body | test(\"^/approve(\\\\s|$)\"))) | .created_at"); do
             while read -r commit; do
               pushed=$(gh api "repos/$REPO/actions/runs?head_sha=$commit&event=pull_request&per_page=100" \

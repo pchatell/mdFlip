@@ -62,7 +62,7 @@ jobs:
           }
           # A head the reviewer cleared, or one that only merged develop into it, goes straight to the gate.
           cleared=false
-          for reviewed in $(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
+          for reviewed in $(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" --jq \
               '.[] | select(.user.login == "github-actions[bot]") | .body | capture("<!-- harness:reviewed (?<sha>[0-9a-f]{40}) -->").sha'); do
             if carries "$reviewed" HEAD; then cleared=true; break; fi
           done
@@ -153,8 +153,8 @@ jobs:
               -f "client_payload[reason]=$(cat fixes.md)" >/dev/null
             exit 0
           fi
-          suggested=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq 'any(.[]; .body | contains("<!-- harness:suggestions-run -->"))')
+          suggested=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.body | contains("<!-- harness:suggestions-run -->")) | 1' | jq -s 'length > 0')
           if [ "$suggestions" -gt 0 ] && [ "$suggested" != true ]; then
             { echo "The reviewer makes these suggestions (apply each, or reply why not):"; list suggestion; } > fixes.md
             gh api "repos/$REPO/dispatches" -f event_type=agent-fix -F "client_payload[pr]=$PR" \
