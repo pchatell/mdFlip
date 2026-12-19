@@ -11,5 +11,8 @@ publish = false
 mdflip-domain.workspace = true
 mdflip-application.workspace = true
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true
