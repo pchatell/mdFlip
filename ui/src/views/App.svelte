@@ -1,8 +1,15 @@
 <!-- Root view: the Open and Recent files buttons, the preview of the document
-     and an error banner.
+     with its links, and an error banner.
      The editor and the mode toggle arrive with their stories. -->
 <script lang="ts">
-  import { afterOpen, afterRecentOpen, emptyScreen, type Screen } from "../core";
+  import {
+    afterFollow,
+    afterOpen,
+    afterRecentOpen,
+    anchorTarget,
+    emptyScreen,
+    type Screen,
+  } from "../core";
   import type { DocumentGateway } from "../gateways";
   import RecentFilesMenu from "./RecentFilesMenu.svelte";
 
@@ -28,6 +35,52 @@
       opening = false;
     }
   }
+
+  /** The link of the preview an event happened on, if any. */
+  function linkOf(event: MouseEvent): HTMLAnchorElement | null {
+    const target = event.target instanceof Element ? event.target.closest("a") : null;
+    return target && event.currentTarget instanceof Element && event.currentTarget.contains(target)
+      ? target
+      : null;
+  }
+
+  /**
+   * Every link of the preview is handled here, so the webview never
+   * navigates (ADR 0010): an anchor scrolls to its heading, any other link
+   * goes to the backend, which decides what it may open.
+   */
+  async function followLink(event: MouseEvent) {
+    const link = linkOf(event);
+    if (!link) {
+      return;
+    }
+    event.preventDefault();
+    const href = link.getAttribute("href");
+    if (href === null) {
+      return;
+    }
+    const anchor = anchorTarget(href);
+    if (anchor !== null) {
+      document.getElementById(anchor)?.scrollIntoView();
+      return;
+    }
+    if (opening) {
+      return;
+    }
+    opening = true;
+    try {
+      screen = afterFollow(screen, await gateway.followLink(href));
+    } finally {
+      opening = false;
+    }
+  }
+
+  /** A middle click on a link would open a new webview window: not here. */
+  function blockAuxiliaryClick(event: MouseEvent) {
+    if (linkOf(event)) {
+      event.preventDefault();
+    }
+  }
 </script>
 
 <header class="toolbar">
@@ -42,8 +95,18 @@
   {#if screen.document}
     <!-- The only HTML injected: rendered and sanitized by the backend
          (ammonia), and the CSP forbids inline scripts (ADR 0009). -->
-    <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-    <article class="preview" aria-label="Document preview">{@html screen.document.html}</article>
+    <!-- Clicks are delegated from the links, which handle the keyboard
+         themselves (Enter fires a click). -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <article
+      class="preview"
+      aria-label="Document preview"
+      onclick={followLink}
+      onauxclick={blockAuxiliaryClick}
+    >
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+      {@html screen.document.html}
+    </article>
   {:else}
     <p class="empty">Open a Markdown file to read it.</p>
   {/if}
