@@ -12,13 +12,22 @@
 
   let open = $state(false);
   let files: RecentFile[] = $state([]);
+  let unavailable = $state(false);
 
   async function toggle() {
     if (open) {
       open = false;
       return;
     }
-    files = await gateway.listRecentFiles();
+    try {
+      files = await gateway.listRecentFiles();
+      unavailable = false;
+    } catch (error) {
+      // The menu still opens, empty, and says the list could not be read.
+      console.error("MdFlip: cannot list the recent files", error);
+      files = [];
+      unavailable = true;
+    }
     open = true;
   }
 
@@ -40,7 +49,9 @@
   </button>
   {#if open}
     <div class="menu">
-      {#if files.length === 0}
+      {#if unavailable}
+        <p class="empty">Recent files unavailable.</p>
+      {:else if files.length === 0}
         <p class="empty">No recent files.</p>
       {:else}
         <ul aria-label="Recent files">
