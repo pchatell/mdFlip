@@ -50,6 +50,29 @@ pub trait MarkdownRenderer {
     fn render(&self, markdown: &str) -> RenderedHtml;
 }
 
+/// Hands a URL to the system: the default browser for `http(s)`, the mail
+/// client for `mailto`.
+pub trait ExternalOpener {
+    /// Opens `url` outside the app. The caller has checked its scheme.
+    ///
+    /// # Errors
+    ///
+    /// [`OpenerError`] when the system cannot open it.
+    fn open_url(&self, url: &str) -> Result<(), OpenerError>;
+}
+
+/// The system could not open a URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenerError(pub String);
+
+impl fmt::Display for OpenerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "cannot open the link: {}", self.0)
+    }
+}
+
+impl std::error::Error for OpenerError {}
+
 /// Keeps the reader's settings across restarts.
 pub trait SettingsStore {
     /// The saved settings, or the defaults when nothing usable is saved
@@ -86,6 +109,14 @@ mod tests {
         assert_eq!(html.as_str(), "<p>a</p>");
         assert_eq!(html.into_string(), "<p>a</p>");
         assert_eq!(RenderedHtml::default().as_str(), "");
+    }
+
+    #[test]
+    fn an_opener_error_explains_itself() {
+        assert_eq!(
+            OpenerError("no browser".into()).to_string(),
+            "cannot open the link: no browser"
+        );
     }
 
     #[test]
