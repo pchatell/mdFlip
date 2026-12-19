@@ -4,14 +4,19 @@
 //! as traits implemented by `mdflip-infrastructure`. Depends only on
 //! `mdflip-domain`. See `docs/architecture.md`.
 
+mod follow_link;
 mod open_document;
 mod ports;
 mod recent_files;
 mod render_preview;
 mod session;
 
+pub use follow_link::{FollowLink, FollowedLink};
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
-pub use ports::{FilePicker, FileStore, MarkdownRenderer, RenderedHtml, SettingsError, SettingsStore};
+pub use ports::{
+    ExternalOpener, FilePicker, FileStore, MarkdownRenderer, OpenerError, RenderedHtml, SettingsError,
+    SettingsStore,
+};
 pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use render_preview::RenderPreview;
 pub use session::Session;

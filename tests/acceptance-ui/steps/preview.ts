@@ -10,7 +10,7 @@ export const preview = (page: Page) => page.getByRole("article", { name: "Docume
 /** A Markdown file and the HTML the real renderer (`ComrakRenderer`) gives for it. */
 export const sampleFile = {
   content: "# Notes\n\nSome *Markdown* text.\n",
-  html: "<h1>Notes</h1>\n<p>Some <em>Markdown</em> text.</p>\n",
+  html: '<h1 id="user-content-notes">Notes</h1>\n<p>Some <em>Markdown</em> text.</p>\n',
 } satisfies MockFile;
 
 Then("I see the rendered document, not the source text", async ({ page }) => {

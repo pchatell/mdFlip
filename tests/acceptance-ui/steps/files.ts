@@ -19,7 +19,7 @@ Given(
   async ({ page, backend, memory }, name: string) => {
     backend.addFile("previous.md", {
       content: "# Previous\n\nThe document read before.\n",
-      html: "<h1>Previous</h1>\n<p>The document read before.</p>\n",
+      html: '<h1 id="user-content-previous">Previous</h1>\n<p>The document read before.</p>\n',
     });
     backend.addFile(name, { error: "CannotRead" });
     await page.goto("/");

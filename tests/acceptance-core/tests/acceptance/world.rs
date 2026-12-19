@@ -1,6 +1,6 @@
 //! State shared by the steps of one scenario.
 
-use acceptance_core::ScriptedPicker;
+use acceptance_core::{RecordingOpener, ScriptedPicker};
 use cucumber::World;
 use mdflip_application::Session;
 use std::path::PathBuf;
@@ -61,11 +61,17 @@ pub struct FilesState {
     pub recent: Option<Vec<String>>,
 }
 
-/// State of the `preview` epic scenarios (issue #18).
+/// State of the `preview` epic scenarios (issues #18 and #22).
 #[derive(Debug, Default)]
 pub struct PreviewState {
     /// Result of the last open: the HTML shown, or the failure message.
     pub html: Option<Result<String, String>>,
+    /// The system browser, for the links followed.
+    pub browser: RecordingOpener,
+    /// The target of the last link clicked.
+    pub clicked: Option<String>,
+    /// Result of the last link followed: `Err` the failure message.
+    pub followed: Option<Result<(), String>>,
 }
 
 impl AcceptanceWorld {

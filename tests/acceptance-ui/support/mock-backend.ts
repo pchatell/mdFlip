@@ -18,13 +18,21 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * real gateway code runs and only the backend is fake. The open dialog is
  * scripted: the next `open_document` picks the file set by `choose`. The
  * recent files follow the backend rules of ADR 0008: newest first, and a
- * missing file leaves the list when it is reopened.
+ * missing file leaves the list when it is reopened. Links follow ADR 0010:
+ * `http(s)` and `mailto` go to a recorded browser, a Markdown file next to
+ * the displayed one replaces it, anything else is ignored.
  */
 export class MockBackend {
   private readonly files = new Map<string, MockFile>();
   private choice: string | null = null;
   /** File names, newest first. */
   private recent: string[] = [];
+  /** The file name displayed, if any. */
+  private current: string | null = null;
+  /** Every link the UI asked the backend to follow, in order. */
+  readonly followed: string[] = [];
+  /** Every URL handed to the system browser, in order. */
+  readonly browser: string[] = [];
 
   constructor(private readonly page: Page) {}
 
@@ -60,6 +68,8 @@ export class MockBackend {
         return { ok: this.recent.map(pathOf) };
       case "open_recent_file":
         return this.openRecentFile((args as { path?: unknown }).path);
+      case "follow_link":
+        return this.followLink((args as { href?: unknown }).href);
       default:
         return { err: `unknown command ${command}` };
     }
@@ -78,6 +88,7 @@ export class MockBackend {
       return { err: { kind: file.error, fileName: name, path } };
     }
     this.addRecent(name);
+    this.current = name;
     return { ok: { path, fileName: name, content: file.content, html: file.html } };
   }
 
@@ -106,8 +117,33 @@ export class MockBackend {
       return { err: { kind: file.error, fileName: name } };
     }
     this.addRecent(name);
+    this.current = name;
     return {
       ok: { path: pathOf(name), fileName: name, content: file.content, html: file.html },
     };
+  }
+
+  /** All files sit in one folder, so a relative link is a file name. */
+  private followLink(href: unknown): Reply {
+    const ignored = { ok: { kind: "ignored" } };
+    if (typeof href !== "string") {
+      return ignored;
+    }
+    this.followed.push(href);
+    if (/^(https?|mailto):/i.test(href)) {
+      this.browser.push(href);
+      return { ok: { kind: "external" } };
+    }
+    if (this.current === null || !/^[^#?/\\:]+\.(md|markdown)$/i.test(href)) {
+      return ignored;
+    }
+    const file = this.files.get(href) ?? { error: "NotFound" };
+    if ("error" in file) {
+      return { err: { kind: file.error, fileName: href, path: pathOf(href) } };
+    }
+    this.addRecent(href);
+    this.current = href;
+    const document = { path: pathOf(href), fileName: href, content: file.content, html: file.html };
+    return { ok: { kind: "document", document } };
   }
 }

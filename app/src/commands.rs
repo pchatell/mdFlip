@@ -1,12 +1,15 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
-//! Contract decided in #60 (ADR 0007), #56 (ADR 0008) and #68 (ADR 0009).
+//! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009) and
+//! #78 (ADR 0010).
 //! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
+use crate::opener::OpenerPlugin;
 use mdflip_application::{
-    ChosenDocument, ListRecentFiles, OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure,
-    RecordRecentFile, RenderPreview, RenderedHtml, Session, SettingsError, SettingsStore,
+    ChosenDocument, ExternalOpener, FollowLink, FollowedLink, ListRecentFiles, OpenDocument, OpenFailure,
+    OpenRecentFile, RecentOpenFailure, RecordRecentFile, RenderPreview, RenderedHtml, Session, SettingsError,
+    SettingsStore,
 };
 use mdflip_domain::{Document, DocumentError, Settings};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
@@ -14,7 +17,7 @@ use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager as _, State, WebviewWindow};
 
 /// A document the user opened, with its preview.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -72,19 +75,25 @@ impl From<OpenFailure> for OpenError {
     }
 }
 
-/// Why a recent file could not be reopened: as [`OpenError`], plus the
-/// path of the entry. A `NotFound` entry has been removed from the list.
+/// Why a file named by the webview (a recent file, a link) could not be
+/// opened: as [`OpenError`], plus its path. A `NotFound` recent file has
+/// been removed from the list.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct RecentOpenError {
+pub struct PathOpenError {
     pub kind: ErrorKind,
     pub file_name: String,
     pub path: String,
 }
 
-impl From<RecentOpenFailure> for RecentOpenError {
+impl From<RecentOpenFailure> for PathOpenError {
     fn from(failure: RecentOpenFailure) -> Self {
-        let failure = failure.failure;
+        failure.failure.into()
+    }
+}
+
+impl From<OpenFailure> for PathOpenError {
+    fn from(failure: OpenFailure) -> Self {
         Self {
             kind: failure.error.into(),
             file_name: failure.file_name(),
@@ -205,12 +214,70 @@ pub async fn open_recent_file(
     session: State<'_, Mutex<Session>>,
     settings: State<'_, SettingsState>,
     path: String,
-) -> Result<OpenedDocument, RecentOpenError> {
+) -> Result<OpenedDocument, PathOpenError> {
     let chosen = read_recent(&**settings.lock(), Path::new(&path)).map_err(|failure| {
         eprintln!("MdFlip: {failure}");
-        RecentOpenError::from(failure)
+        PathOpenError::from(failure)
     })?;
     Ok(show(&window, &session, &settings, chosen))
+}
+
+/// What following a link did, sent as `{ kind: "external" | "ignored" }`
+/// or `{ kind: "document", document }`.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FollowedLinkPayload {
+    External,
+    Ignored,
+    Document { document: OpenedDocument },
+}
+
+/// `follow_link(href)`: follows a link clicked in the preview. An `http(s)`
+/// or `mailto` URL opens in the system's default program; a relative `.md`
+/// or `.markdown` file, resolved from the folder of the displayed document,
+/// replaces it like `open_document` (rendered, recorded in the recent files,
+/// window title); anything else, anchors included, is ignored. On failure
+/// the displayed document is unchanged.
+///
+/// The link is resolved against the document displayed when the command
+/// starts; the session lock is not held while the file is read.
+#[tauri::command]
+pub async fn follow_link(
+    window: WebviewWindow,
+    session: State<'_, Mutex<Session>>,
+    settings: State<'_, SettingsState>,
+    href: String,
+) -> Result<FollowedLinkPayload, PathOpenError> {
+    let current = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .current()
+        .map(|document| document.path().to_path_buf());
+    let opener = OpenerPlugin::new(window.app_handle());
+    let followed = follow(&opener, current.as_deref(), &href).map_err(|failure| {
+        eprintln!("MdFlip: {failure}");
+        PathOpenError::from(failure)
+    })?;
+    Ok(match followed {
+        FollowedLink::External { error } => {
+            if let Some(error) = error {
+                eprintln!("MdFlip: {error}");
+            }
+            FollowedLinkPayload::External
+        }
+        FollowedLink::Ignored => FollowedLinkPayload::Ignored,
+        FollowedLink::Document(chosen) => FollowedLinkPayload::Document {
+            document: show(&window, &session, &settings, chosen),
+        },
+    })
+}
+
+fn follow(
+    opener: &(impl ExternalOpener + ?Sized),
+    current: Option<&Path>,
+    href: &str,
+) -> Result<FollowedLink, OpenFailure> {
+    FollowLink::new(&StdFileStore, opener).execute(current, href)
 }
 
 fn read_recent(
@@ -321,7 +388,7 @@ mod tests {
             },
             not_saved: None,
         };
-        let value = serde_json::to_value(RecentOpenError::from(failure)).unwrap();
+        let value = serde_json::to_value(PathOpenError::from(failure)).unwrap();
         let path = PathBuf::from("docs/a.md").display().to_string();
         assert_eq!(
             value,
@@ -343,12 +410,81 @@ mod tests {
 
         let mut session = Session::new();
         let chosen = read_recent(&store, &a).unwrap();
-        assert_eq!(render(&chosen).as_str(), "<h1>A</h1>\n");
+        assert_eq!(render(&chosen).as_str(), "<h1 id=\"user-content-a\">A</h1>\n");
         assert_eq!(chosen.show(&mut session).content(), "# A");
 
         let failure = read_recent(&store, &b).unwrap_err();
         assert_eq!(failure.failure.error, DocumentError::NotFound);
         assert_eq!(recent_paths(&store), [a.display().to_string()]);
+    }
+
+    #[test]
+    fn a_followed_link_is_sent_with_its_kind() {
+        assert_eq!(
+            serde_json::to_value(FollowedLinkPayload::External).unwrap(),
+            json!({ "kind": "external" })
+        );
+        assert_eq!(
+            serde_json::to_value(FollowedLinkPayload::Ignored).unwrap(),
+            json!({ "kind": "ignored" })
+        );
+        let document = OpenedDocument::new(&Document::new("a.md", "# A"), RenderedHtml::new("<h1>A</h1>"));
+        assert_eq!(
+            serde_json::to_value(FollowedLinkPayload::Document { document }).unwrap(),
+            json!({
+                "kind": "document",
+                "document": { "path": "a.md", "fileName": "a.md", "content": "# A", "html": "<h1>A</h1>" }
+            })
+        );
+    }
+
+    #[test]
+    fn a_link_failure_is_sent_with_the_resolved_path() {
+        let failure = OpenFailure {
+            path: PathBuf::from("docs/missing.md"),
+            error: DocumentError::NotFound,
+        };
+        let path = PathBuf::from("docs/missing.md").display().to_string();
+        assert_eq!(
+            serde_json::to_value(PathOpenError::from(failure)).unwrap(),
+            json!({ "kind": "NotFound", "fileName": "missing.md", "path": path })
+        );
+    }
+
+    /// Opens nothing, and remembers what it was asked.
+    #[derive(Default)]
+    struct NoBrowser(std::cell::RefCell<Vec<String>>);
+
+    impl ExternalOpener for NoBrowser {
+        fn open_url(&self, url: &str) -> Result<(), mdflip_application::OpenerError> {
+            self.0.borrow_mut().push(url.to_owned());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_link_reads_the_file_next_to_the_document() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let index = dir.path().join("index.md");
+        fs::write(dir.path().join("other.md"), "# Other").unwrap();
+        let browser = NoBrowser::default();
+
+        let Ok(FollowedLink::Document(chosen)) = follow(&browser, Some(&index), "other.md") else {
+            panic!("other.md was not read");
+        };
+        assert_eq!(chosen.document().path(), dir.path().join("other.md"));
+        assert_eq!(
+            render(&chosen).as_str(),
+            "<h1 id=\"user-content-other\">Other</h1>\n"
+        );
+
+        let failure = follow(&browser, Some(&index), "missing.md").unwrap_err();
+        assert_eq!(failure.error, DocumentError::NotFound);
+        assert_eq!(
+            follow(&browser, Some(&index), "https://example.com"),
+            Ok(FollowedLink::External { error: None })
+        );
+        assert_eq!(*browser.0.borrow(), ["https://example.com"]);
     }
 
     #[test]

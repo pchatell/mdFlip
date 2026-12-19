@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  toFollowResult,
   toOpenError,
   toRecentFiles,
+  type FollowResult,
   type OpenedDocument,
   type OpenResult,
   type RecentFile,
@@ -15,11 +17,17 @@ export interface DocumentGateway {
   listRecentFiles(): Promise<RecentFile[]>;
   /** Reopens a file of the recent files; a missing one leaves the list. */
   openRecentFile(path: string): Promise<OpenResult>;
+  /**
+   * Follows a link of the displayed document: a URL opens in the browser,
+   * a Markdown file replaces the document. Anchors stay in the view.
+   */
+  followLink(href: string): Promise<FollowResult>;
 }
 
 /**
  * The real backend, through the `open_document` (ADR 0007),
- * `list_recent_files` and `open_recent_file` (ADR 0008) IPC commands.
+ * `list_recent_files` and `open_recent_file` (ADR 0008) and `follow_link`
+ * (ADR 0010) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -43,6 +51,14 @@ export class TauriDocumentGateway implements DocumentGateway {
     try {
       const document = await invoke<OpenedDocument>("open_recent_file", { path });
       return { status: "opened", document };
+    } catch (error) {
+      return { status: "failed", error: toOpenError(error) };
+    }
+  }
+
+  async followLink(href: string): Promise<FollowResult> {
+    try {
+      return toFollowResult(await invoke<unknown>("follow_link", { href }));
     } catch (error) {
       return { status: "failed", error: toOpenError(error) };
     }

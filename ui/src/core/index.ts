@@ -4,3 +4,4 @@
  */
 export * from "./document";
 export * from "./recent-files";
+export * from "./links";
