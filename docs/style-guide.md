@@ -4,6 +4,8 @@ The visual reference for MdFlip: reading column, typography, colours, spacing an
 
 The spirit is Typora's calm and Obsidian's structure: the document is the interface. One calm column of text, generous white space, quiet colours, and a thin view header that holds the file name, the mode toggle and one menu. Section [Inspiration and licences](#inspiration-and-licences) lists what comes from Obsidian and what may not.
 
+A clickable mockup, [`docs/mockup/index.html`](mockup/index.html), shows these rules at work: preview by default, the mode toggle, the More options menu, the empty state, the unsaved-changes prompt, Mermaid diagrams and both themes. Open it from disk in a browser; it needs no network. It illustrates this guide: where the two differ, this guide wins. Its file dialogs stand in for the native system dialogs.
+
 All sizes are in `rem` against a root of 16 px, so the guide also gives pixel values for tests. Every colour and font value below becomes a CSS custom property in `ui/src/views/theme.css` when story #32 is developed (section [Tokens](#tokens)).
 
 ## Principles
