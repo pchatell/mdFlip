@@ -2,8 +2,8 @@
      (docs/style-guide.md, "More options menu"): "Open…" and "Recent files",
      whose files are read from the backend each time the group opens.
      Keyboard: arrows, Home and End move, Enter chooses, Right opens the
-     recent files and Left closes them, Escape closes the menu and gives the
-     focus back to the button. -->
+     recent files and Left closes them, Escape and Tab close the menu and
+     give the focus back to the button. -->
 <script lang="ts">
   import { tick } from "svelte";
   import { menuFocusAfter, type RecentFile } from "../core";
@@ -99,10 +99,10 @@
     const current = all.indexOf(document.activeElement as HTMLElement);
     const inRecent = all[current]?.dataset.recent === "true";
     if (event.key === "Escape" || event.key === "Tab") {
-      if (event.key === "Escape") {
-        event.preventDefault();
-      }
-      close(event.key === "Escape");
+      // The focused item is about to leave the DOM: give the focus back to
+      // the button instead of letting Tab move on from a removed element.
+      event.preventDefault();
+      close(true);
       return;
     }
     if (event.key === "ArrowRight" && document.activeElement === recentItem) {

@@ -208,7 +208,7 @@ Icons are Lucide, inline SVG, `stroke="currentColor"`, `stroke-width: 1.75`, no 
 | Item | height `1.875rem`, padding `0 0.625rem`, radius `4px`, `0.8125rem`, colour `--color-text`; hover and keyboard focus: background `--color-surface` |
 | Shortcut hint | right-aligned in the item, colour `--color-faint`, `--font-text` |
 | Separator | 1 px `--color-border`, `margin: 0.25rem 0` |
-| Keyboard | arrows move, Enter chooses, Escape closes and returns focus to the button |
+| Keyboard | arrows move, Enter chooses, Escape or Tab closes and returns focus to the button |
 
 Items, in this order, each shown once its story is delivered: `New` (Ctrl+N), `Open…` (Ctrl+O), `Recent files` (opens a submenu of up to 10 file names, newest first), separator, `Save` (Ctrl+S), `Save as…` (Ctrl+Shift+S).
 
