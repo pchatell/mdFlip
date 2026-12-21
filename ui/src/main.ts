@@ -2,6 +2,7 @@ import { mount } from "svelte";
 import { TauriDocumentGateway } from "./gateways";
 import App from "./views/App.svelte";
 import "./views/theme.css";
+import "./views/preview.css";
 
 const target = document.getElementById("app");
 if (!target) {

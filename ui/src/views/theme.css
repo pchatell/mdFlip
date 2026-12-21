@@ -1,21 +1,76 @@
-/* Design tokens shared by every view. Light and dark themes arrive with epic "theme". */
+/* Design tokens shared by every view: the light theme of docs/style-guide.md
+   (section "Tokens"). The dark theme only swaps values (story #33). */
 :root {
   --reading-width: 46rem;
-  --font-text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-code: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
-  --color-text: #24292f;
+  --toolbar-height: 2.5rem;
+  --font-text:
+    "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "DejaVu Sans", system-ui,
+    sans-serif;
+  --font-code:
+    "Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Fira Code", "DejaVu Sans Mono",
+    ui-monospace, Consolas, monospace;
+  --line-height-text: 1.7;
+  --space-block: 1.1em;
+
   --color-background: #ffffff;
-  --color-muted: #57606a;
-  --color-border: #d0d7de;
-  --color-hover: #f3f4f6;
-  --color-error: #a40e26;
-  --color-error-background: #ffebe9;
+  --color-text: #1f2328;
+  --color-muted: #59636e;
+  --color-faint: #656d76;
+  --color-accent: #2f62b3;
+  --color-border: #d8dee4;
+  --color-quote-border: #d0d7de;
+  --color-surface: #f6f8fa;
+  --color-code-background: #eff1f3;
+  --color-row-alt: #fafbfc;
+  --color-highlight: #fff3b0;
+  --color-selection: #cfe0fb;
+  --color-error: #b42318;
+  --color-error-background: #fef3f2;
+
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-function: #8250df;
+  --code-constant: #0550ae;
+  --code-comment: #59636e;
+  --code-tag: #116329;
+
+  --callout-note: #2f62b3;
+  --callout-tip: #1a7f37;
+  --callout-important: #8250df;
+  --callout-warning: #9a6700;
+  --callout-danger: #b42318;
+
+  /* Interface motion: colour and background only (guide, "Motion"). */
+  --transition-colour: color 120ms ease-out, background-color 120ms ease-out;
 }
 
 html,
 body {
+  height: 100%;
   margin: 0;
+}
+
+body {
   font-family: var(--font-text);
+  font-size: 1rem;
+  line-height: var(--line-height-text);
   color: var(--color-text);
   background: var(--color-background);
+}
+
+::selection {
+  background: var(--color-selection);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
 }

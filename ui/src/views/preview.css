@@ -1,0 +1,229 @@
+/* The rendered document: typography of docs/style-guide.md, sections
+   "Layout" and "Typography". Global, because the HTML comes from the
+   backend through {@html} and Svelte cannot scope it. Everything is under
+   `.preview` so that nothing leaks into the interface. */
+
+.preview {
+  overflow-wrap: anywhere;
+}
+
+.preview > :first-child {
+  margin-top: 0;
+}
+
+.preview p {
+  margin: 0 0 var(--space-block);
+}
+
+/* Headings: size and weight carry the hierarchy, never a border. */
+.preview h1,
+.preview h2,
+.preview h3,
+.preview h4,
+.preview h5,
+.preview h6 {
+  margin: 1.6em 0 0.5em;
+  border: 0;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+.preview h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.preview h2 {
+  font-size: 1.625rem;
+  letter-spacing: -0.01em;
+}
+
+.preview h3 {
+  font-size: 1.375rem;
+}
+
+.preview h4 {
+  font-size: 1.1875rem;
+}
+
+.preview h5 {
+  font-size: 1.0625rem;
+}
+
+.preview h6 {
+  font-size: 1rem;
+  color: var(--color-muted);
+}
+
+.preview > h1:first-child,
+.preview > h2:first-child,
+.preview > h3:first-child,
+.preview > h4:first-child,
+.preview > h5:first-child,
+.preview > h6:first-child {
+  margin-top: 0;
+}
+
+/* Links. */
+.preview a,
+.preview a:visited {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.preview a:hover,
+.preview a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Emphasis. */
+.preview strong,
+.preview b {
+  font-weight: 600;
+}
+
+.preview del {
+  color: var(--color-muted);
+}
+
+.preview mark {
+  color: inherit;
+  background: var(--color-highlight);
+}
+
+/* Lists. */
+.preview ul,
+.preview ol {
+  margin: 0 0 var(--space-block);
+  padding-left: 1.6em;
+}
+
+.preview li {
+  margin: 0.3em 0;
+}
+
+.preview li > ul,
+.preview li > ol {
+  margin: 0.3em 0 0;
+}
+
+.preview ul {
+  list-style-type: disc;
+}
+
+.preview ul ul {
+  list-style-type: circle;
+}
+
+.preview ul ul ul {
+  list-style-type: square;
+}
+
+.preview li::marker {
+  color: var(--color-muted);
+}
+
+.preview li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+
+.preview li > input[type="checkbox"] {
+  margin-right: 0.5em;
+  accent-color: var(--color-accent);
+}
+
+/* Block quotes. */
+.preview blockquote {
+  margin: 0 0 var(--space-block);
+  padding: 0 0 0 1.1em;
+  border-left: 3px solid var(--color-quote-border);
+  font-style: normal;
+  color: var(--color-muted);
+}
+
+.preview blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Inline code. */
+.preview code {
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+  font-family: var(--font-code);
+  font-size: 0.875em;
+  font-variant-ligatures: none;
+  color: var(--color-text);
+  background: var(--color-code-background);
+}
+
+/* Code blocks: wide lines scroll inside the block. */
+.preview pre {
+  margin: 0 0 var(--space-block);
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 6px;
+  font-family: var(--font-code);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  tab-size: 4;
+  background: var(--color-surface);
+}
+
+.preview pre code {
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+  background: none;
+}
+
+/* Tables: as wide as their content, scrolling inside themselves. */
+.preview table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 var(--space-block);
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  overflow-wrap: normal;
+}
+
+.preview th,
+.preview td {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.preview th {
+  font-weight: 600;
+  background: var(--color-surface);
+}
+
+.preview tbody tr:nth-child(even) {
+  background: var(--color-row-alt);
+}
+
+/* Rules and images. */
+.preview hr {
+  height: 1px;
+  margin: 2.2em 0;
+  border: 0;
+  background: var(--color-border);
+}
+
+.preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.5em auto;
+  border-radius: 4px;
+}

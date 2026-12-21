@@ -1,20 +1,9 @@
 // Steps of the `files` epic, on the UI with the backend mocked.
 // - "Reopen a recent file" (issue #16).
-import { expect, type Page } from "@playwright/test";
+// The recent files are in the More options menu (issue #32).
+import { expect } from "@playwright/test";
+import { recentFilesList as recentList, showRecentFiles } from "../support/view-header";
 import { Given, Then, When } from "./fixtures";
-
-const recentButton = (page: Page) => page.getByRole("button", { name: "Recent files" });
-const recentList = (page: Page) => page.getByRole("list", { name: "Recent files" });
-
-/** Opens the Recent files menu, freshly read from the backend. */
-async function showRecentFiles(page: Page) {
-  const button = recentButton(page);
-  if ((await button.getAttribute("aria-expanded")) === "true") {
-    await button.click();
-  }
-  await button.click();
-  await expect(button).toHaveAttribute("aria-expanded", "true");
-}
 
 // Another recent file stays in the list, so that the scenario can check the
 // list is shown and only the missing file left it.
@@ -33,7 +22,7 @@ Given(
 
 When("I open {string} from the recent files", async ({ page }, name: string) => {
   await showRecentFiles(page);
-  await recentList(page).getByRole("button", { name, exact: true }).click();
+  await recentList(page).getByRole("menuitem", { name, exact: true }).click();
 });
 
 Then("I see a message saying {string} was not found", async ({ page }, name: string) => {
@@ -43,6 +32,6 @@ Then("I see a message saying {string} was not found", async ({ page }, name: str
 Then("{string} is removed from the recent files", async ({ page }, name: string) => {
   await showRecentFiles(page);
   const list = recentList(page);
-  await expect(list.getByRole("button", { name: "other.md", exact: true })).toBeVisible();
-  await expect(list.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(list.getByRole("menuitem", { name: "other.md", exact: true })).toBeVisible();
+  await expect(list.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
 });
