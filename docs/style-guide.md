@@ -2,7 +2,7 @@
 
 The visual reference for MdFlip: reading column, typography, colours, spacing and the few controls on screen. Story #32 ("Read in a clean, elegant layout") asserts against it, and every story that draws something on screen follows it.
 
-The spirit is Typora's default look: the document is the interface. One calm column of text, generous white space, quiet colours, no visible chrome beyond what is needed right now.
+The spirit is Typora's calm and Obsidian's structure: the document is the interface. One calm column of text, generous white space, quiet colours, and a thin view header that holds the file name, the mode toggle and one menu. Section [Inspiration and licences](#inspiration-and-licences) lists what comes from Obsidian and what may not.
 
 All sizes are in `rem` against a root of 16 px, so the guide also gives pixel values for tests. Every colour and font value below becomes a CSS custom property in `ui/src/views/theme.css` when story #32 is developed (section [Tokens](#tokens)).
 
@@ -14,11 +14,31 @@ All sizes are in `rem` against a root of 16 px, so the guide also gives pixel va
 4. **System fonts only.** No font file is shipped and none is fetched: the CSP allows only `'self'`, and bundling a font is a size and licensing choice that needs its own decision.
 5. **Readable for everyone.** Every text colour meets WCAG AA (4.5:1) on its background, checked in [Colours](#colours).
 
+## Inspiration and licences
+
+Obsidian is proprietary software: it is free to use, but not open source, and Obsidian reserves its rights on the text, images and code of the app. So MdFlip **takes ideas, never assets**: no CSS, colour values, icons or fonts copied from the Obsidian app. Interface patterns, keyboard conventions and Markdown syntax are not protected and are free to reuse.
+
+| Taken from Obsidian (idea only) | Where in this guide |
+| --- | --- |
+| A readable line length instead of full-width text | [Layout](#layout) |
+| Headings set apart by size and weight only, no underlines | [Headings](#headings) |
+| A view header with the file name, a reading or editing toggle and a "More options" menu | [Interface](#interface) |
+| A "No file is open" empty state with direct actions | [Interface](#interface) |
+| Muted line numbers in the editor, faint Markdown markup | [Editor](#editor-edit-mode) |
+| Callouts written `> [!note]`, the same syntax as GitHub alerts | [Callouts](#callouts) |
+| The shortcut set Ctrl+E (toggle mode), Ctrl+O, Ctrl+N, Ctrl+B, Ctrl+I, Ctrl+K | [Interface](#interface), stories #30 and the formatting story |
+
+| Free asset used | Licence | How |
+| --- | --- | --- |
+| [Lucide](https://lucide.dev) icons, the open icon set Obsidian also uses | ISC | a handful of SVG paths copied inline into `ui/src/views/icons/`, with the ISC notice in that folder. No npm dependency. |
+
+A community Obsidian theme under MIT could be reused with its notice, but none is needed: every value below is MdFlip's own.
+
 ## Layout
 
 | Property | Value | Pixels |
 | --- | --- | --- |
-| Reading column max width (content box) | `46rem` | 736 px, about 75 characters per line |
+| Reading column max width (content box), the "readable line length" | `46rem` | 736 px, about 75 characters per line |
 | Column position | centred: `margin-inline: auto` | left and right margins equal, ±1 px |
 | Column padding, window ≥ 640 px wide | `3rem 2.5rem 6rem` (top, sides, bottom) | 48 / 40 / 96 px |
 | Column padding, window < 640 px wide | `2rem 1.25rem 4rem` | 32 / 20 / 64 px |
@@ -55,18 +75,16 @@ Windows renders Segoe UI; Linux renders Noto Sans, Ubuntu or Cantarell depending
 
 ### Headings
 
-All headings: weight 600, line height `1.3`, colour `--color-text`, `margin: 1.8em 0 0.6em`. The first element of the document has `margin-top: 0`.
+All headings: weight 600, line height `1.3`, colour `--color-text`, `margin: 1.6em 0 0.5em`, **no border, no underline**: size and weight carry the hierarchy. The first element of the document has `margin-top: 0`.
 
 | Level | Size | Pixels | Extra |
 | --- | --- | --- | --- |
-| `h1` | `2rem` | 32 px | weight 700, `padding-bottom: 0.3em`, bottom border 1 px `--color-border` |
-| `h2` | `1.5rem` | 24 px | `padding-bottom: 0.3em`, bottom border 1 px `--color-border` |
-| `h3` | `1.25rem` | 20 px | |
-| `h4` | `1.0625rem` | 17 px | |
-| `h5` | `1rem` | 16 px | |
-| `h6` | `0.9375rem` | 15 px | colour `--color-muted` |
-
-Letter spacing: `-0.01em` on `h1` and `h2`, normal elsewhere.
+| `h1` | `2rem` | 32 px | weight 700, letter spacing `-0.015em` |
+| `h2` | `1.625rem` | 26 px | letter spacing `-0.01em` |
+| `h3` | `1.375rem` | 22 px | |
+| `h4` | `1.1875rem` | 19 px | |
+| `h5` | `1.0625rem` | 17 px | |
+| `h6` | `1rem` | 16 px | colour `--color-muted` |
 
 ### Links
 
@@ -97,6 +115,24 @@ Colour `--color-accent`, no underline. On hover and keyboard focus: underline, `
 | Font style | normal (not italic) |
 
 Nested quotes add their own border and padding.
+
+### Callouts
+
+Written `> [!note] Optional title` (Obsidian) or `> [!NOTE]` (GitHub alerts); the type is case-insensitive. Rendering them is a story of its own, not yet in the backlog; this is the look it follows.
+
+| Property | Value |
+| --- | --- |
+| Box | `padding: 0.75rem 1rem`, `margin: 0 0 1.1em`, radius `6px`, left border `3px` in the type colour, background the type colour at 8 % opacity (`color-mix(in srgb, <colour> 8%, transparent)`) |
+| Title row | weight 600, colour `--color-text`, a 16 px Lucide icon in the type colour, `gap: 0.5rem`; the default title is the type name (`Note`, `Tip`…) |
+| Body | colour `--color-text`, same spacing as the document |
+
+| Type (aliases) | Colour token | Light | Dark | Icon |
+| --- | --- | --- | --- | --- |
+| `note`, `info` | `--callout-note` | `#2f62b3` | `#7aa7f0` | `info` |
+| `tip`, `hint` | `--callout-tip` | `#1a7f37` | `#56d364` | `lightbulb` |
+| `important` | `--callout-important` | `#8250df` | `#d2a8ff` | `message-square-warning` |
+| `warning`, `caution`, `attention` | `--callout-warning` | `#9a6700` | `#e3b341` | `triangle-alert` |
+| `danger`, `error` | `--callout-danger` | `#b42318` | `#f2867b` | `octagon-alert` |
 
 ### Inline code
 
@@ -149,20 +185,55 @@ Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. The diagram uses t
 
 ## Interface
 
-The window shows exactly two controls when a document is open: the **file name** and the **mode toggle**. Everything else (open, save, recent files) lives in keyboard shortcuts and the native menu.
+The window has one thin **view header** above the document, like Obsidian's. With a document open it shows exactly three things: the **file name**, the **mode toggle** and the **More options** button. Everything else (open, recent files, and later new, save, save as) lives in the More options menu and in keyboard shortcuts.
 
 | Element | Style |
 | --- | --- |
-| Toolbar | height `2.5rem`, background `--color-background`, no border; a 1 px `--color-border` bottom border appears only once the document is scrolled |
-| File name | centred in the toolbar, `0.8125rem` (13 px), weight 500, colour `--color-muted`; a `•` after it when there are unsaved changes |
-| Mode toggle | right side of the toolbar, `1rem` from the edge; a text button `Edit` / `Preview`, `0.8125rem`, colour `--color-muted`, no border, no background; on hover colour `--color-text` and background `--color-surface`, radius `4px`, padding `0.25rem 0.6rem` |
+| View header | height `2.5rem`, background `--color-background`, no border; a 1 px `--color-border` bottom border appears only once the document is scrolled |
+| File name | centred in the header, `0.8125rem` (13 px), weight 500, colour `--color-muted`; a `•` after it when there are unsaved changes |
+| Header buttons | right side, `0.5rem` from the edge, `0.25rem` apart; icon buttons of `1.75rem` (28 px) square, radius `4px`, icon 16 px, colour `--color-muted`; hover: colour `--color-text`, background `--color-surface` |
+| Mode toggle | first header button. In preview it shows the Lucide `pencil` icon, label "Edit (Ctrl+E)"; in edit mode the `book-open` icon, label "Read (Ctrl+E)". The label is the `aria-label` and the tooltip |
+| More options | second header button, Lucide `ellipsis` icon, label "More options"; opens the menu below |
 | Focus ring (all controls) | `outline: 2px solid var(--color-accent)`, `outline-offset: 2px`, on `:focus-visible` only |
-| Empty state | the column shows one line, "Open a Markdown file to read it.", in `--color-muted`, vertically centred |
 | Error banner | `0.75rem 1rem` padding, radius `6px`, border 1 px `--color-error`, text `--color-error`, background `--color-error-background` |
+
+Icons are Lucide, inline SVG, `stroke="currentColor"`, `stroke-width: 1.75`, no fill.
+
+### More options menu
+
+| Property | Value |
+| --- | --- |
+| Position | under the button, right-aligned with it, `4px` gap |
+| Box | min width `14rem`, background `--color-background`, border 1 px `--color-border`, radius `8px`, shadow `0 4px 16px rgb(0 0 0 / 0.12)` (dark: `0 4px 16px rgb(0 0 0 / 0.5)`), padding `0.25rem` |
+| Item | height `1.875rem`, padding `0 0.625rem`, radius `4px`, `0.8125rem`, colour `--color-text`; hover and keyboard focus: background `--color-surface` |
+| Shortcut hint | right-aligned in the item, colour `--color-faint`, `--font-text` |
+| Separator | 1 px `--color-border`, `margin: 0.25rem 0` |
+| Keyboard | arrows move, Enter chooses, Escape closes and returns focus to the button |
+
+Items, in this order, each shown once its story is delivered: `New` (Ctrl+N), `Open…` (Ctrl+O), `Recent files` (opens a submenu of up to 10 file names, newest first), separator, `Save` (Ctrl+S), `Save as…` (Ctrl+Shift+S).
+
+### Empty state
+
+Like Obsidian's "No file is open": centred in the window, vertically and horizontally.
+
+- Title "No file is open", `1.125rem`, weight 600, colour `--color-muted`.
+- Under it, `1rem` apart, text links in `--color-accent`: "Open a file (Ctrl+O)", then the recent files, one link per file name (up to 5), under a small heading "Recent files" in `0.8125rem`, `--color-faint`.
+- The view header shows no file name and no mode toggle; the More options button stays.
 
 ### Editor (edit mode)
 
-The editor uses the same column, the same padding and the same width as the preview, so switching modes does not move the text block. Text is `--font-code` at `0.9375rem` (15 px), line height `1.7`. No line numbers, no gutter, no active line highlight. The caret is `--color-accent`; the selection is `--color-selection`. Markdown and Mermaid token colours come from [Code highlighting](#code-highlighting); headings in the source are weight 600.
+The editor uses the same column and the same width as the preview, so switching modes does not move the text block. Text is `--font-code` at `0.9375rem` (15 px), line height `1.7`. The caret is `--color-accent`; the selection is `--color-selection`. No active line highlight.
+
+| Element | Style |
+| --- | --- |
+| Line numbers | in a gutter **outside** the text column (it takes from the column's left padding, so text stays where it is in preview); right-aligned, `--font-code` at `0.8125rem`, colour `--color-faint`, `min-width: 3ch`, `padding-right: 1rem`, no gutter border or background; the current line's number is `--color-muted` |
+| Markdown markup (`#`, `**`, `_`, `>`, `-`, backticks, link brackets) | `--color-faint` |
+| Heading lines | weight 600, `--color-text`, body size (no size change in source) |
+| Bold, italic, strikethrough text | rendered bold, italic, struck as in preview |
+| Link text / URL | `--color-accent` / `--color-muted` |
+| Code spans and fenced code | `--font-code` on `--color-code-background`; fenced blocks use the [Code highlighting](#code-highlighting) colours |
+
+Mermaid source inside fenced blocks uses the same token colours (story #29).
 
 ### Motion
 
@@ -176,9 +247,10 @@ Only colour and background transitions, `120ms ease-out`. No animated layout. `p
 | --- | --- | --- | --- |
 | `--color-background` | `#ffffff` | window, column | |
 | `--color-text` | `#1f2328` | body, headings | 15.8:1 |
-| `--color-muted` | `#59636e` | quotes, file name, toggle, h6 | 6.1:1 |
+| `--color-muted` | `#59636e` | quotes, file name, header icons, h6 | 6.1:1 |
+| `--color-faint` | `#656d76` | line numbers, Markdown markup, shortcut hints | 5.3:1 (4.9:1 on surface) |
 | `--color-accent` | `#2f62b3` | links, focus, caret, checkboxes | 6.0:1 |
-| `--color-border` | `#d8dee4` | h1/h2 rule, table borders, hr | |
+| `--color-border` | `#d8dee4` | table borders, hr, menu | |
 | `--color-quote-border` | `#d0d7de` | block quote bar | |
 | `--color-surface` | `#f6f8fa` | code blocks, table header, hover | text 14.8:1 |
 | `--color-code-background` | `#eff1f3` | inline code | |
@@ -197,6 +269,7 @@ For stories #33 ("Follow the system light or dark theme"), #34 and #26. Story #3
 | `--color-background` | `#1c1d21` | |
 | `--color-text` | `#e3e4e8` | 13.3:1 |
 | `--color-muted` | `#9a9ca5` | 6.2:1 |
+| `--color-faint` | `#8a8d97` | 5.1:1 (4.6:1 on surface) |
 | `--color-accent` | `#7aa7f0` | 6.9:1 |
 | `--color-border` | `#33353b` | |
 | `--color-quote-border` | `#3d4047` | |
@@ -243,6 +316,7 @@ The tokens to put in `ui/src/views/theme.css`, replacing the placeholder values 
   --color-background: #ffffff;
   --color-text: #1f2328;
   --color-muted: #59636e;
+  --color-faint: #656d76;
   --color-accent: #2f62b3;
   --color-border: #d8dee4;
   --color-quote-border: #d0d7de;
@@ -260,6 +334,12 @@ The tokens to put in `ui/src/views/theme.css`, replacing the placeholder values 
   --code-constant: #0550ae;
   --code-comment: #59636e;
   --code-tag: #116329;
+
+  --callout-note: #2f62b3;
+  --callout-tip: #1a7f37;
+  --callout-important: #8250df;
+  --callout-warning: #9a6700;
+  --callout-danger: #b42318;
 }
 ```
 
@@ -270,8 +350,8 @@ Story #32's scenarios assert on computed styles in the `@ui` runner (Chromium an
 | Scenario | Observable assertion |
 | --- | --- |
 | Centred reading column | the content box of the column is at most 736 px wide, and its left and right offsets in the window differ by at most 1 px |
-| Minimal interface | the only visible interactive elements are the file name and the mode toggle (the toggle is asserted once its story is delivered) |
-| Careful typography: headings | `h1` computes to 32 px, weight 700, with a 1 px bottom border; `h2` to 24 px, weight 600, with a 1 px bottom border; `h3` to 20 px |
+| Minimal interface | with a document open, the only visible controls are the file name, the mode toggle and the More options button (the toggle is asserted once #27 is delivered); Open and Recent files are reached through the More options menu |
+| Careful typography: headings | `h1` computes to 32 px, weight 700; `h2` to 26 px, weight 600; `h3` to 22 px; no heading has a border |
 | Careful typography: block quotes | 3 px left border in `--color-quote-border`, text colour `--color-muted`, font style normal |
 | Careful typography: code blocks | monospace family from `--font-code`, 14 px, background `--color-surface`, radius 6 px, `overflow-x: auto` |
 | Careful typography: tables | collapsed 1 px borders in `--color-border`, header weight 600 on `--color-surface` |
