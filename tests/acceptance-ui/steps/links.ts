@@ -4,6 +4,7 @@
 // "Reopen a recent file" (issue #16, steps/recent-files.ts).
 import { expect } from "@playwright/test";
 import type { MockFile } from "../support/mock-backend";
+import { openFile } from "../support/view-header";
 import { Given, Then, When } from "./fixtures";
 import { preview } from "./preview";
 
@@ -62,8 +63,7 @@ When("I click a link to {string}", async ({ page, backend, memory }, href: strin
     backend.addFile(href, linkedFile(href));
   }
   await page.goto("/");
-  backend.choose("links.md");
-  await page.getByRole("button", { name: "Open" }).click();
+  await openFile(page, backend, "links.md");
   const link = preview(page).getByRole("link", { name: linkText });
   await expect(link).toBeVisible();
   if (heading) {
