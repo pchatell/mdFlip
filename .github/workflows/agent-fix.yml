@@ -16,7 +16,7 @@ permissions:
   issues: write
   pull-requests: write
   id-token: write
-  actions: read
+  actions: write # re-run the failed jobs of a CI run when the code needs no fix
 
 env:
   PR: ${{ github.event.client_payload.pr }}
@@ -117,6 +117,9 @@ jobs:
             `Refs: #${{ steps.pr.outputs.issue }}`, and reply in each review thread you address
             (`gh api repos/${{ env.REPO }}/pulls/${{ env.PR }}/comments/<id>/replies`): what you changed,
             or why you leave a suggestion out. The workflow resolves the reviewer's threads you replied to.
+            If a CI failure does not come from the code (runner image, network, package mirror, a
+            service outage), make no commit and post one comment on the pull request saying what
+            failed: the workflow then re-runs the failed jobs once.
             DO NOT push: the workflow does it.
       - name: Push
         if: steps.pr.outputs.go == 'true'
@@ -133,6 +136,15 @@ jobs:
             if [ "$KIND" = suggestions ]; then
               # No new commit, so no new CI: start the review again, which moves the pull request on.
               gh api "repos/$REPO/dispatches" -f event_type=agent-review -F "client_payload[pr]=$PR" >/dev/null
+              exit 0
+            fi
+            # A red CI with nothing to fix in the code (runner, network, mirror): re-run its failed
+            # jobs once. A failure on the re-run starts a new, counted fix run.
+            run=$(grep -oE 'actions/runs/[0-9]+' <<<"$REASON" | head -1 | cut -d/ -f3 || true)
+            if [ -n "$run" ] && [ "$(gh api "repos/$REPO/actions/runs/$run" --jq .run_attempt)" = 1 ]; then
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" >/dev/null
+              gh api "repos/$REPO/issues/$PR/comments" \
+                -f body="The fix run found nothing to fix in the code: the failed jobs of CI run $run run again once." >/dev/null
               exit 0
             fi
             gh api "repos/$REPO/issues/$PR/comments" -f body="The fix run made no commit." >/dev/null
