@@ -1,16 +1,12 @@
 // Steps of the `files` epic, on the UI with the backend mocked.
 // - "Open a Markdown file from disk" (issue #9).
 // - "When I open {string}" is shared with "Render a Markdown file on open"
-//   (issue #18).
-import { expect, type Page } from "@playwright/test";
-import type { MockBackend } from "../support/mock-backend";
+//   (issue #18) and "Read in a clean, elegant layout" (issue #32).
+// Files are opened through More options > Open… (issue #32).
+import { expect } from "@playwright/test";
+import { openFile } from "../support/view-header";
 import { Given, Then, When } from "./fixtures";
 import { preview, sampleFile } from "./preview";
-
-async function openFile(page: Page, backend: MockBackend, name: string) {
-  backend.choose(name);
-  await page.getByRole("button", { name: "Open" }).click();
-}
 
 // A readable document is displayed first, so that the scenario can check it
 // stays on screen after the failure.

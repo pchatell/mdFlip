@@ -1,6 +1,8 @@
-<!-- Root view: the Open and Recent files buttons, the preview of the document
-     with its links, and an error banner.
-     The editor and the mode toggle arrive with their stories. -->
+<!-- Root view (docs/style-guide.md, "Interface"): the view header with the
+     file name and the More options menu, then the document area, which
+     scrolls under it and holds the reading column: an error banner and the
+     preview of the document with its links.
+     The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
     afterFollow,
@@ -8,15 +10,18 @@
     afterRecentOpen,
     anchorTarget,
     emptyScreen,
+    headerFileName,
     type Screen,
   } from "../core";
   import type { DocumentGateway } from "../gateways";
-  import RecentFilesMenu from "./RecentFilesMenu.svelte";
+  import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
 
   let { gateway }: { gateway: DocumentGateway } = $props();
 
   let screen: Screen = $state(emptyScreen);
   let opening = $state(false);
+  /** Whether the document is scrolled: the header then shows its bottom border. */
+  let scrolled = $state(false);
 
   async function open() {
     opening = true;
@@ -75,6 +80,10 @@
     }
   }
 
+  function onscroll(event: Event) {
+    scrolled = event.currentTarget instanceof Element && event.currentTarget.scrollTop > 0;
+  }
+
   /** A middle click on a link would open a new webview window: not here. */
   function blockAuxiliaryClick(event: MouseEvent) {
     if (linkOf(event)) {
@@ -83,54 +92,102 @@
   }
 </script>
 
-<header class="toolbar">
-  <button type="button" onclick={open} disabled={opening}>Open</button>
-  <RecentFilesMenu {gateway} disabled={opening} onpick={openRecent} />
+<header class="view-header" class:scrolled>
+  <span class="file-name">{headerFileName(screen)}</span>
+  <div class="actions">
+    <MoreOptionsMenu {gateway} disabled={opening} onopen={open} onpick={openRecent} />
+  </div>
 </header>
 
-<main class="page">
-  {#if screen.error}
-    <p class="error" role="alert">{screen.error}</p>
-  {/if}
-  {#if screen.document}
-    <!-- The only HTML injected: rendered and sanitized by the backend
-         (ammonia), and the CSP forbids inline scripts (ADR 0009). -->
-    <!-- Clicks are delegated from the links, which handle the keyboard
-         themselves (Enter fires a click). -->
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-    <article
-      class="preview"
-      aria-label="Document preview"
-      onclick={followLink}
-      onauxclick={blockAuxiliaryClick}
-    >
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-      {@html screen.document.html}
-    </article>
-  {:else}
-    <p class="empty">Open a Markdown file to read it.</p>
-  {/if}
+<main class="document" {onscroll}>
+  <div class="column">
+    {#if screen.error}
+      <p class="error" role="alert">{screen.error}</p>
+    {/if}
+    {#if screen.document}
+      <!-- The only HTML injected: rendered and sanitized by the backend
+           (ammonia), and the CSP forbids inline scripts (ADR 0009).
+           Its typography is in preview.css. -->
+      <!-- Clicks are delegated from the links, which handle the keyboard
+           themselves (Enter fires a click). -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <article
+        class="preview"
+        aria-label="Document preview"
+        onclick={followLink}
+        onauxclick={blockAuxiliaryClick}
+      >
+        <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+        {@html screen.document.html}
+      </article>
+    {:else}
+      <p class="empty">Open a Markdown file to read it.</p>
+    {/if}
+  </div>
 </main>
 
 <style>
-  .toolbar {
+  /* The header stays; only the document area scrolls (guide, "Layout"). */
+  :global(#app) {
     display: flex;
-    gap: 0.5rem;
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--color-border);
+    flex-direction: column;
+    height: 100%;
   }
 
-  .page {
+  .view-header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    height: var(--toolbar-height);
+    padding: 0 0.5rem;
+    border-bottom: 1px solid transparent;
+    background: var(--color-background);
+  }
+
+  .view-header.scrolled {
+    border-bottom-color: var(--color-border);
+  }
+
+  .file-name {
+    position: absolute;
+    left: 50%;
+    max-width: calc(100% - 8rem);
+    overflow: hidden;
+    transform: translateX(-50%);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .document {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .column {
     max-width: var(--reading-width);
-    margin: 0 auto;
-    padding: 2rem;
+    margin-inline: auto;
+    padding: 3rem 2.5rem 6rem;
   }
 
-  .preview {
-    overflow-wrap: anywhere;
+  @media (width < 640px) {
+    .column {
+      padding: 2rem 1.25rem 4rem;
+    }
   }
 
   .empty {
+    margin: 0;
     color: var(--color-muted);
   }
 
