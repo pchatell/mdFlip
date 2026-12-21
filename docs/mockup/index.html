@@ -1,0 +1,1508 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MdFlip interactive mockup</title>
+    <meta
+      name="claude:search"
+      content="A clickable mockup of MdFlip, a Markdown viewer and editor: preview by default, icon toggle to edit mode with line numbers, More options menu, light and dark themes, Mermaid diagrams, unsaved-changes prompt."
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: #d9dce1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 16px;
+        box-sizing: border-box;
+        font:
+          13px system-ui,
+          sans-serif;
+        color: #3b4048;
+      }
+      body.dk {
+        background: #0d0e10;
+        color: #9a9ca5;
+      }
+      .hint {
+        max-width: 1280px;
+        width: 100%;
+        text-align: center;
+      }
+      body {
+        margin: 0;
+      }
+      .t-light {
+        color-scheme: light;
+        --bg: #ffffff;
+        --text: #1f2328;
+        --muted: #59636e;
+        --faint: #656d76;
+        --accent: #2f62b3;
+        --border: #d8dee4;
+        --qb: #d0d7de;
+        --surface: #f6f8fa;
+        --codebg: #eff1f3;
+        --rowalt: #fafbfc;
+        --sel: #cfe0fb;
+        --err: #b42318;
+        --errbg: #fef3f2;
+        --kw: #cf222e;
+        --st: #0a3069;
+        --fn: #8250df;
+        --nu: #0550ae;
+        --co: #59636e;
+        --tg: #116329;
+        --c-tip: #1a7f37;
+        --c-warn: #9a6700;
+        --frame: #e9ebee;
+        --shadow: 0 4px 16px rgb(0 0 0/0.12);
+        --scrim: rgb(0 0 0/0.18);
+      }
+      .t-dark {
+        color-scheme: dark;
+        --bg: #1c1d21;
+        --text: #e3e4e8;
+        --muted: #9a9ca5;
+        --faint: #8a8d97;
+        --accent: #7aa7f0;
+        --border: #33353b;
+        --qb: #3d4047;
+        --surface: #25262b;
+        --codebg: #2c2e33;
+        --rowalt: #212226;
+        --sel: #2d4a77;
+        --err: #f2867b;
+        --errbg: #3a1f1d;
+        --kw: #ff7b72;
+        --st: #a5d6ff;
+        --fn: #d2a8ff;
+        --nu: #79c0ff;
+        --co: #8b949e;
+        --tg: #7ee787;
+        --c-tip: #56d364;
+        --c-warn: #e3b341;
+        --frame: #131417;
+        --shadow: 0 4px 16px rgb(0 0 0/0.5);
+        --scrim: rgb(0 0 0/0.45);
+      }
+      .app {
+        --ft:
+          "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "DejaVu Sans",
+          system-ui, sans-serif;
+        --fc:
+          "Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Fira Code", "DejaVu Sans Mono",
+          ui-monospace, Consolas, monospace;
+        font-family: var(--ft);
+        color: var(--text);
+        background: var(--bg);
+        outline: none;
+      }
+      .app ::selection {
+        background: var(--sel);
+      }
+      .app svg.i {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .ib {
+        width: 1.75rem;
+        height: 1.75rem;
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        background: none;
+        border: 0;
+        border-radius: 4px;
+        cursor: pointer;
+        padding: 0;
+        transition:
+          color 120ms ease-out,
+          background 120ms ease-out;
+      }
+      .ib:hover,
+      .ib.on {
+        color: var(--text);
+        background: var(--surface);
+      }
+      .app button:focus-visible,
+      .app a:focus-visible,
+      .app input:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .mi {
+        height: 1.875rem;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0 0.625rem;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.8125rem;
+        cursor: pointer;
+        text-align: left;
+        box-sizing: border-box;
+      }
+      .mi:hover,
+      .mi:focus-visible,
+      .mi.on {
+        background: var(--surface);
+      }
+      .mi .sp {
+        flex: 1;
+      }
+      .mi kbd {
+        font: inherit;
+        color: var(--faint);
+      }
+      .lk {
+        color: var(--accent);
+        text-decoration: none;
+        background: none;
+        border: 0;
+        padding: 0;
+        font: inherit;
+        cursor: pointer;
+      }
+      .lk:hover {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+      }
+      .doc {
+        line-height: 1.7;
+      }
+      .doc > :first-child {
+        margin-top: 0;
+      }
+      .doc p,
+      .doc li {
+        overflow-wrap: anywhere;
+      }
+      .doc p {
+        margin: 0 0 1.1em;
+      }
+      .doc h1,
+      .doc h2,
+      .doc h3 {
+        font-weight: 600;
+        line-height: 1.3;
+        margin: 1.6em 0 0.5em;
+      }
+      .doc h1 {
+        font-size: 2rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+      }
+      .doc h2 {
+        font-size: 1.625rem;
+        letter-spacing: -0.01em;
+      }
+      .doc h3 {
+        font-size: 1.375rem;
+      }
+      .doc a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .doc a:hover {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+      }
+      .doc strong {
+        font-weight: 600;
+      }
+      .doc del {
+        color: var(--muted);
+      }
+      .doc ul,
+      .doc ol {
+        padding-left: 1.6em;
+        margin: 0 0 1.1em;
+      }
+      .doc li {
+        margin: 0.3em 0;
+      }
+      .doc li::marker {
+        color: var(--muted);
+      }
+      .doc ul.task {
+        list-style: none;
+        padding-left: 0.2em;
+      }
+      .doc ul.task input {
+        margin-right: 0.5em;
+        accent-color: var(--accent);
+      }
+      .doc blockquote {
+        margin: 0 0 1.1em;
+        padding: 0 0 0 1.1em;
+        border-left: 3px solid var(--qb);
+        color: var(--muted);
+      }
+      .doc code {
+        font-family: var(--fc);
+        font-size: 0.875em;
+        background: var(--codebg);
+        padding: 0.15em 0.35em;
+        border-radius: 4px;
+        font-variant-ligatures: none;
+      }
+      .doc pre {
+        font-family: var(--fc);
+        font-size: 0.875rem;
+        line-height: 1.55;
+        background: var(--surface);
+        border-radius: 6px;
+        padding: 1rem 1.25rem;
+        margin: 0 0 1.1em;
+        overflow-x: auto;
+        tab-size: 4;
+      }
+      .doc pre code {
+        background: none;
+        padding: 0;
+        font-size: inherit;
+      }
+      .doc table {
+        display: block;
+        overflow-x: auto;
+        border-collapse: collapse;
+        font-size: 0.9375rem;
+        line-height: 1.5;
+        margin: 0 0 1.1em;
+        width: max-content;
+        max-width: 100%;
+      }
+      .doc th,
+      .doc td {
+        border: 1px solid var(--border);
+        padding: 0.45rem 0.9rem;
+        text-align: left;
+      }
+      .doc th {
+        font-weight: 600;
+        background: var(--surface);
+      }
+      .doc tbody tr:nth-child(even) {
+        background: var(--rowalt);
+      }
+      .doc .r {
+        text-align: right;
+      }
+      .doc hr {
+        border: 0;
+        height: 1px;
+        background: var(--border);
+        margin: 2.2em 0;
+      }
+      .mm {
+        display: flex;
+        justify-content: center;
+        margin: 1.5em 0;
+        overflow-x: auto;
+      }
+      .co {
+        margin: 0 0 1.1em;
+        padding: 0.75rem 1rem;
+        border-radius: 6px;
+        border-left: 3px solid var(--cc);
+        background: color-mix(in srgb, var(--cc) 8%, transparent);
+      }
+      .co b {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-weight: 600;
+      }
+      .co b svg {
+        color: var(--cc);
+      }
+      .co p {
+        margin: 0.3em 0 0;
+      }
+      .merr {
+        display: flex;
+        gap: 0.6rem;
+        padding: 0.75rem 1rem;
+        border-radius: 6px;
+        border: 1px solid var(--err);
+        color: var(--err);
+        background: var(--errbg);
+        margin: 1.5em 0;
+        font-size: 0.9375rem;
+        line-height: 1.5;
+      }
+      .src {
+        font-family: var(--fc);
+        font-size: 0.9375rem;
+        line-height: 1.7;
+        font-variant-ligatures: none;
+        caret-color: var(--accent);
+      }
+      .ln {
+        position: relative;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        min-height: 1.7em;
+        cursor: text;
+      }
+      .ln .no {
+        position: absolute;
+        right: calc(100% + 1rem);
+        min-width: 3ch;
+        text-align: right;
+        font-size: 0.8125rem;
+        color: var(--faint);
+        user-select: none;
+      }
+      .ln.cur .no {
+        color: var(--muted);
+      }
+      .ln.fc {
+        background: var(--codebg);
+      }
+      .m {
+        color: var(--faint);
+      }
+      .h {
+        font-weight: 600;
+      }
+      .b {
+        font-weight: 600;
+      }
+      .it {
+        font-style: italic;
+      }
+      .s {
+        text-decoration: line-through;
+      }
+      .a {
+        color: var(--accent);
+      }
+      .u {
+        color: var(--muted);
+      }
+      .k {
+        background: var(--codebg);
+        border-radius: 3px;
+      }
+      .kw {
+        color: var(--kw);
+      }
+      .st {
+        color: var(--st);
+      }
+      .fn {
+        color: var(--fn);
+      }
+      .nu {
+        color: var(--nu);
+      }
+      .cm {
+        color: var(--co);
+        font-style: italic;
+      }
+      .tg {
+        color: var(--tg);
+      }
+      .caret {
+        display: inline-block;
+        width: 1.5px;
+        height: 1.15em;
+        vertical-align: -0.2em;
+        background: var(--accent);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ib {
+          transition: none;
+        }
+      }
+
+      .app {
+        width: min(1280px, 100%);
+        height: min(832px, calc(100vh - 70px));
+        min-height: 520px;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        overflow: hidden;
+        border-radius: 8px;
+        box-shadow: 0 12px 40px rgb(0 0 0/0.18);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .menu {
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        min-width: 14rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        padding: 0.25rem;
+        z-index: 5;
+      }
+      .sub {
+        position: absolute;
+        right: calc(100% + 4px);
+        min-width: 13rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        padding: 0.25rem;
+      }
+      .sep {
+        height: 1px;
+        background: var(--border);
+        margin: 0.25rem 0;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: var(--scrim);
+        display: grid;
+        place-items: center;
+        z-index: 10;
+      }
+      .dlg {
+        width: 26rem;
+        max-width: calc(100% - 2rem);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        padding: 1rem;
+        font-size: 0.875rem;
+      }
+      .btn {
+        width: auto;
+        border: 1px solid var(--border);
+      }
+      .btn.pri {
+        background: var(--accent);
+        color: var(--bg);
+        font-weight: 600;
+        border-color: var(--accent);
+      }
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 1.25rem;
+        transform: translateX(-50%);
+        background: var(--text);
+        color: var(--bg);
+        font-size: 0.8125rem;
+        padding: 0.5rem 0.9rem;
+        border-radius: 6px;
+        z-index: 20;
+        max-width: 40rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hint">
+      Clickable mockup of MdFlip. Click inside the window first, then try Ctrl+E, Ctrl+O, Ctrl+N,
+      Ctrl+S. Typing in edit mode marks the file as changed.
+    </div>
+    <div class="app t-light" id="app" tabindex="0" aria-label="MdFlip window, prototype">
+      <div
+        style="
+          height: 32px;
+          flex: none;
+          display: flex;
+          align-items: center;
+          background: var(--frame);
+          color: var(--muted);
+          font-size: 12px;
+          padding-left: 12px;
+          user-select: none;
+        "
+      >
+        <span id="wtitle" style="flex: 1"></span>
+        <span aria-hidden="true" style="display: flex; height: 100%"
+          ><span style="width: 46px; display: grid; place-items: center"
+            ><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14" /></svg></span
+          ><span style="width: 46px; display: grid; place-items: center"
+            ><svg class="i" viewBox="0 0 24 24" style="width: 13px; height: 13px">
+              <rect x="3" y="3" width="18" height="18" rx="2" /></svg></span
+        ></span>
+        <button
+          type="button"
+          class="ib"
+          id="close"
+          aria-label="Close window"
+          title="Close window"
+          style="width: 46px; height: 100%; border-radius: 0"
+        >
+          <svg class="i" viewBox="0 0 24 24">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+      <div
+        id="header"
+        style="
+          height: 2.5rem;
+          flex: none;
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
+          align-items: center;
+          padding: 0 0.5rem;
+          border-bottom: 1px solid transparent;
+          position: relative;
+          z-index: 3;
+        "
+      >
+        <span></span>
+        <span id="hname" style="font-size: 0.8125rem; font-weight: 500; color: var(--muted)"></span>
+        <span style="justify-self: end; display: flex; gap: 0.25rem; position: relative">
+          <button type="button" class="ib" id="toggle"></button>
+          <button
+            type="button"
+            class="ib"
+            id="more"
+            aria-label="More options"
+            title="More options"
+            aria-expanded="false"
+          >
+            <svg class="i" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="1" />
+              <circle cx="19" cy="12" r="1" />
+              <circle cx="5" cy="12" r="1" />
+            </svg>
+          </button>
+          <div class="menu" id="menu" role="menu" hidden>
+            <button type="button" role="menuitem" class="mi" data-act="new">
+              <span class="sp">New</span><kbd>Ctrl+N</kbd>
+            </button>
+            <button type="button" role="menuitem" class="mi" data-act="open">
+              <span class="sp">Open…</span><kbd>Ctrl+O</kbd>
+            </button>
+            <button type="button" role="menuitem" class="mi" id="recentBtn" aria-haspopup="menu">
+              <span class="sp">Recent files</span
+              ><svg class="i" viewBox="0 0 24 24" style="color: var(--faint)">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+            <div id="saveItems">
+              <div class="sep"></div>
+              <button type="button" role="menuitem" class="mi" data-act="save">
+                <span class="sp">Save</span><kbd>Ctrl+S</kbd>
+              </button>
+              <button type="button" role="menuitem" class="mi" data-act="saveas">
+                <span class="sp">Save as…</span><kbd>Ctrl+Shift+S</kbd>
+              </button>
+            </div>
+            <div class="sep"></div>
+            <button type="button" role="menuitem" class="mi" id="themeBtn" aria-haspopup="menu">
+              <span class="sp">Theme</span><kbd id="themeName"></kbd
+              ><svg class="i" viewBox="0 0 24 24" style="color: var(--faint)">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+            <div class="sub" id="recentSub" role="menu" style="top: 4.6rem" hidden></div>
+            <div
+              class="sub"
+              id="themeSub"
+              role="menu"
+              style="bottom: 0.25rem; min-width: 10rem"
+              hidden
+            ></div>
+          </div>
+        </span>
+      </div>
+      <div id="menuScrim" style="position: absolute; inset: 0; z-index: 2" hidden></div>
+      <div id="scroll" style="flex: 1; overflow: auto; min-height: 0">
+        <div
+          id="empty"
+          style="
+            min-height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1rem;
+            padding: 2rem;
+            box-sizing: border-box;
+          "
+          hidden
+        >
+          <div
+            id="err"
+            role="alert"
+            style="
+              padding: 0.75rem 1rem;
+              border-radius: 6px;
+              border: 1px solid var(--err);
+              color: var(--err);
+              background: var(--errbg);
+              font-size: 0.9375rem;
+              max-width: 30rem;
+              margin-bottom: 1rem;
+            "
+            hidden
+          ></div>
+          <div style="font-size: 1.125rem; font-weight: 600; color: var(--muted)">
+            No file is open
+          </div>
+          <div
+            style="
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 0.5rem;
+              font-size: 0.9375rem;
+            "
+          >
+            <button type="button" class="lk" data-act="open">Open a file (Ctrl+O)</button>
+            <button type="button" class="lk" data-act="new">Create a new file (Ctrl+N)</button>
+          </div>
+          <div style="font-size: 0.8125rem; color: var(--faint); margin-top: 0.5rem">
+            Recent files
+          </div>
+          <div
+            id="emptyRecent"
+            style="
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 0.35rem;
+              font-size: 0.9375rem;
+            "
+          ></div>
+        </div>
+        <div id="docwrap" style="max-width: 46rem; margin: 0 auto; padding: 3rem 2.5rem 6rem">
+          <div class="src" id="src" aria-label="Source text" hidden></div>
+          <div id="pv-notes">
+            <article class="doc">
+              <h1>Project notes</h1>
+              <p>
+                MdFlip opens every file in <strong>preview</strong>. Press <code>Ctrl+E</code> to
+                edit the source, and again to read. The look follows the
+                <a href="#guide">style guide</a>.
+              </p>
+              <h2>This week</h2>
+              <ul>
+                <li>Files open in <em>under 200 ms</em>, even with diagrams.</li>
+                <li>
+                  Tables, task lists and <del>footnotes</del> strikethrough follow GitHub Flavored
+                  Markdown.
+                </li>
+              </ul>
+              <ul class="task">
+                <li>
+                  <input type="checkbox" checked disabled aria-label="done" />Render a Markdown file
+                  on open
+                </li>
+                <li>
+                  <input type="checkbox" disabled aria-label="to do" />Switch between preview and
+                  edit modes
+                </li>
+              </ul>
+              <blockquote>
+                <p>The document is the interface. Everything else steps aside.</p>
+              </blockquote>
+              <div class="co" style="--cc: var(--c-tip)">
+                <b
+                  ><svg class="i" viewBox="0 0 24 24">
+                    <path
+                      d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+                    />
+                    <path d="M9 18h6" />
+                    <path d="M10 22h4" /></svg
+                  >Keyboard first</b
+                >
+                <p>Every action in the More options menu has a shortcut.</p>
+              </div>
+              <h2>How a file flows</h2>
+              <div class="mm">
+                <svg
+                  width="680"
+                  height="140"
+                  viewBox="0 0 680 140"
+                  role="img"
+                  aria-label="Flowchart: Open file to Preview; Preview and Edit switch with Ctrl+E; Edit saves to Disk with Ctrl+S"
+                  style="font-family: var(--ft)"
+                >
+                  <defs>
+                    <marker
+                      id="ah1"
+                      viewBox="0 0 10 10"
+                      refX="9"
+                      refY="5"
+                      markerWidth="7"
+                      markerHeight="7"
+                      orient="auto"
+                    >
+                      <path d="M0 0L10 5L0 10z" fill="var(--muted)" />
+                    </marker>
+                  </defs>
+                  <g fill="none" stroke="var(--muted)" stroke-width="1.5">
+                    <path d="M110 70H166" marker-end="url(#ah1)" />
+                    <path d="M280 58C320 26 360 26 398 58" marker-end="url(#ah1)" />
+                    <path d="M400 82C360 114 320 114 282 82" marker-end="url(#ah1)" />
+                    <path d="M510 70H584" marker-end="url(#ah1)" />
+                  </g>
+                  <g font-size="13" text-anchor="middle" fill="var(--text)">
+                    <rect
+                      x="10"
+                      y="50"
+                      width="100"
+                      height="40"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="60" y="75">Open file</text>
+                    <rect
+                      x="170"
+                      y="50"
+                      width="110"
+                      height="40"
+                      rx="10"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="225" y="75">Preview</text>
+                    <rect
+                      x="400"
+                      y="50"
+                      width="110"
+                      height="40"
+                      rx="10"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="455" y="75">Edit</text>
+                    <path
+                      d="M590 54v32a45 8 0 0 0 90 0v-32"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <ellipse
+                      cx="635"
+                      cy="54"
+                      rx="45"
+                      ry="8"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="635" y="82">Disk</text>
+                    <rect x="316" y="24" width="48" height="18" fill="var(--bg)" />
+                    <text x="340" y="37" font-size="12" fill="var(--muted)">Ctrl+E</text>
+                    <rect x="316" y="100" width="48" height="18" fill="var(--bg)" />
+                    <text x="340" y="113" font-size="12" fill="var(--muted)">Ctrl+E</text>
+                    <rect x="523" y="51" width="48" height="16" fill="var(--bg)" />
+                    <text x="547" y="63" font-size="12" fill="var(--muted)">Ctrl+S</text>
+                  </g>
+                </svg>
+              </div>
+              <h3>Rendering</h3>
+              <pre><code><span class="cm">// Render Markdown to sanitized HTML</span>
+<span class="kw">pub fn</span> <span class="fn">render</span>(source: &amp;<span class="fn">str</span>) -&gt; <span class="fn">Html</span> {
+    <span class="kw">let</span> width = <span class="nu">736</span>;
+    <span class="fn">markdown_to_html</span>(source, <span class="st">"gfm"</span>)
+}</code></pre>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Element</th>
+                    <th class="r">Size</th>
+                    <th>Weight</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Body</td>
+                    <td class="r">16 px</td>
+                    <td>400</td>
+                  </tr>
+                  <tr>
+                    <td>Heading 1</td>
+                    <td class="r">32 px</td>
+                    <td>700</td>
+                  </tr>
+                  <tr>
+                    <td>Code block</td>
+                    <td class="r">14 px</td>
+                    <td>400</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="merr" role="note">
+                <svg class="i" viewBox="0 0 24 24" style="margin-top: 0.2em">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m15 9-6 6" />
+                  <path d="m9 9 6 6" /></svg
+                ><span
+                  ><strong>Mermaid syntax error</strong> on line 1: a node is expected after
+                  <code>--&gt;</code>.</span
+                >
+              </div>
+              <hr />
+              <p>
+                Long words and URLs such as
+                https://github.com/pchatell/mdFlip/blob/develop/docs/style-guide.md wrap instead of
+                widening the page.
+              </p>
+            </article>
+          </div>
+          <div id="pv-roadmap" hidden>
+            <article class="doc">
+              <h1>Roadmap</h1>
+              <p>Two milestones are planned for the first release.</p>
+              <h2>MVP</h2>
+              <ol>
+                <li>Open, read and edit a file</li>
+                <li>Save, with a warning before losing changes</li>
+              </ol>
+              <div class="co" style="--cc: var(--c-warn)">
+                <b
+                  ><svg class="i" viewBox="0 0 24 24">
+                    <path
+                      d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+                    />
+                    <path d="M12 9v4" />
+                    <path d="M12 17h.01" /></svg
+                  >Not yet decided</b
+                >
+                <p>Whether the theme choice lives in the More options menu.</p>
+              </div>
+              <div class="mm">
+                <svg
+                  width="560"
+                  height="220"
+                  viewBox="0 0 560 220"
+                  role="img"
+                  aria-label="Sequence diagram: Reader presses Ctrl+O, MdFlip reads roadmap.md from Disk, Disk returns content, MdFlip shows the preview"
+                  style="font-family: var(--ft)"
+                >
+                  <defs>
+                    <marker
+                      id="ah2"
+                      viewBox="0 0 10 10"
+                      refX="9"
+                      refY="5"
+                      markerWidth="7"
+                      markerHeight="7"
+                      orient="auto"
+                    >
+                      <path d="M0 0L10 5L0 10z" fill="var(--muted)" />
+                    </marker>
+                  </defs>
+                  <g stroke="var(--border)" stroke-dasharray="3 3">
+                    <path d="M80 42V210" />
+                    <path d="M280 42V210" />
+                    <path d="M480 42V210" />
+                  </g>
+                  <g font-size="13" text-anchor="middle" fill="var(--text)">
+                    <rect
+                      x="30"
+                      y="8"
+                      width="100"
+                      height="34"
+                      rx="4"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="80" y="30">Reader</text>
+                    <rect
+                      x="230"
+                      y="8"
+                      width="100"
+                      height="34"
+                      rx="4"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="280" y="30">MdFlip</text>
+                    <rect
+                      x="430"
+                      y="8"
+                      width="100"
+                      height="34"
+                      rx="4"
+                      fill="var(--surface)"
+                      stroke="var(--border)"
+                    />
+                    <text x="480" y="30">Disk</text>
+                    <g font-size="12">
+                      <text x="180" y="72">Ctrl+O</text>
+                      <text x="380" y="107">read roadmap.md</text>
+                      <text x="380" y="142">content</text>
+                      <text x="180" y="177">preview</text>
+                    </g>
+                  </g>
+                  <g fill="none" stroke="var(--muted)" stroke-width="1.5">
+                    <path d="M80 80H276" marker-end="url(#ah2)" />
+                    <path d="M280 115H476" marker-end="url(#ah2)" />
+                    <path d="M480 150H284" stroke-dasharray="5 4" marker-end="url(#ah2)" />
+                    <path d="M280 185H84" stroke-dasharray="5 4" marker-end="url(#ah2)" />
+                  </g>
+                </svg>
+              </div>
+            </article>
+          </div>
+          <p
+            id="pv-untitled"
+            style="color: var(--faint); font-size: 0.9375rem; text-align: center; margin-top: 4rem"
+            hidden
+          >
+            This document is empty.
+          </p>
+        </div>
+      </div>
+      <div class="scrim" id="dlgOpen" hidden>
+        <div class="dlg" role="dialog" aria-label="Open a file">
+          <div style="font-weight: 600; margin-bottom: 0.25rem">Open</div>
+          <div style="color: var(--faint); font-size: 0.8125rem; margin-bottom: 0.75rem">
+            Stand-in for the native system dialog, filtered on Markdown files.
+          </div>
+          <button type="button" class="mi" data-file="notes.md" style="height: 2.25rem">
+            <span class="sp">notes.md</span><kbd>~/Documents</kbd>
+          </button>
+          <button type="button" class="mi" data-file="roadmap.md" style="height: 2.25rem">
+            <span class="sp">roadmap.md</span><kbd>~/Documents</kbd>
+          </button>
+          <div style="display: flex; justify-content: flex-end; margin-top: 0.75rem">
+            <button type="button" class="mi btn" data-act="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <div class="scrim" id="dlgSaveAs" hidden>
+        <div class="dlg" role="dialog" aria-label="Save as">
+          <div style="font-weight: 600; margin-bottom: 0.25rem">Save as</div>
+          <div style="color: var(--faint); font-size: 0.8125rem; margin-bottom: 0.75rem">
+            Stand-in for the native system dialog. Type a name without .md: the extension is added.
+          </div>
+          <label
+            style="
+              display: flex;
+              flex-direction: column;
+              gap: 0.35rem;
+              color: var(--muted);
+              font-size: 0.8125rem;
+            "
+            >File name<input
+              id="saveName"
+              style="
+                height: 2rem;
+                padding: 0 0.5rem;
+                border: 1px solid var(--border);
+                border-radius: 4px;
+                background: var(--surface);
+                color: var(--text);
+                font: inherit;
+                font-size: 0.875rem;
+              "
+          /></label>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem">
+            <button type="button" class="mi btn" data-act="cancel">Cancel</button
+            ><button type="button" class="mi btn pri" data-act="confirmSaveAs">Save</button>
+          </div>
+        </div>
+      </div>
+      <div class="scrim" id="dlgUnsaved" hidden>
+        <div class="dlg" role="alertdialog" aria-label="Unsaved changes" style="padding: 1.25rem">
+          <div style="font-weight: 600; font-size: 0.9375rem; margin-bottom: 0.4rem">
+            Save changes to <span id="unsavedName"></span>?
+          </div>
+          <div style="color: var(--muted); margin-bottom: 1.1rem">
+            Your changes will be lost if you don't save them.
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem">
+            <button type="button" class="mi btn" data-act="discard">Don't save</button
+            ><button type="button" class="mi btn" data-act="cancel">Cancel</button
+            ><button type="button" class="mi btn pri" data-act="unsavedSave">Save</button>
+          </div>
+        </div>
+      </div>
+      <div class="toast" id="toast" role="status" hidden></div>
+    </div>
+    <script>
+      var SRC = {
+        notes: [
+          "⟦m|# ⟧⟦h|Project notes⟧",
+          "",
+          "MdFlip opens every file in ⟦m|**⟧⟦b|preview⟧⟦m|**⟧. Press ⟦m k|`⟧⟦k|Ctrl+E⟧⟦m k|`⟧ to edit the source, and again to read. The look follows the ⟦m|[⟧⟦a|style guide⟧⟦m|](⟧⟦u|docs/style-guide.md⟧⟦m|)⟧.",
+          "",
+          "⟦m|## ⟧⟦h|This week⟧",
+          "",
+          "⟦m|- ⟧Files open in ⟦m|*⟧⟦it|under 200 ms⟧⟦m|*⟧, even with diagrams.",
+          "⟦m|- ⟧Tables, task lists and ⟦m|~~⟧⟦s|footnotes⟧⟦m|~~⟧ strikethrough follow GitHub Flavored Markdown.",
+          "",
+          "⟦m|- [x] ⟧Render a Markdown file on open",
+          "⟦m|- [ ] ⟧Switch between preview and edit modes",
+          "",
+          "⟦m|> ⟧The document is the interface. Everything else steps aside.",
+          "",
+          "⟦m|> [!tip] ⟧⟦h|Keyboard first⟧",
+          "⟦m|> ⟧Every action in the More options menu has a shortcut.",
+          "",
+          "⟦m|## ⟧⟦h|How a file flows⟧",
+          "",
+          "§⟦m|```⟧⟦tg|mermaid⟧",
+          "§⟦kw|graph⟧ ⟦nu|LR⟧",
+          "§  A⟦m|[⟧⟦st|Open file⟧⟦m|]⟧ ⟦tg|-->⟧ B⟦m|(⟧⟦st|Preview⟧⟦m|)⟧",
+          "§  B ⟦tg|--⟧ ⟦st|Ctrl+E⟧ ⟦tg|-->⟧ C⟦m|(⟧⟦st|Edit⟧⟦m|)⟧",
+          "§  C ⟦tg|--⟧ ⟦st|Ctrl+E⟧ ⟦tg|-->⟧ B",
+          "§  C ⟦tg|--⟧ ⟦st|Ctrl+S⟧ ⟦tg|-->⟧ D⟦m|[(⟧⟦st|Disk⟧⟦m|)]⟧",
+          "§⟦m|```⟧",
+          "",
+          "⟦m|### ⟧⟦h|Rendering⟧",
+          "",
+          "§⟦m|```⟧⟦tg|rust⟧",
+          "§⟦cm|// Render Markdown to sanitized HTML⟧",
+          "§⟦kw|pub fn⟧ ⟦fn|render⟧(source: &⟦fn|str⟧) -> ⟦fn|Html⟧ {",
+          "§    ⟦kw|let⟧ width = ⟦nu|736⟧;",
+          '§    ⟦fn|markdown_to_html⟧(source, ⟦st|"gfm"⟧)',
+          "§}",
+          "§⟦m|```⟧",
+          "",
+          "⟦m|| ⟧Element ⟦m|| ⟧Size ⟦m|| ⟧Weight ⟦m||⟧",
+          "⟦m|| :--- | ---: | --- |⟧",
+          "⟦m|| ⟧Body ⟦m|| ⟧16 px ⟦m|| ⟧400 ⟦m||⟧",
+          "⟦m|| ⟧Heading 1 ⟦m|| ⟧32 px ⟦m|| ⟧700 ⟦m||⟧",
+          "⟦m|| ⟧Code block ⟦m|| ⟧14 px ⟦m|| ⟧400 ⟦m||⟧",
+          "",
+          "§⟦m|```⟧⟦tg|mermaid⟧",
+          "§⟦kw|graph⟧ ⟦nu|TD⟧; A⟦tg|-->⟧",
+          "§⟦m|```⟧",
+          "",
+          "⟦m|---⟧",
+          "",
+          "Long words and URLs such as ⟦u|https://github.com/pchatell/mdFlip/blob/develop/docs/style-guide.md⟧ wrap instead of widening the page.",
+        ],
+        roadmap: [
+          "⟦m|# ⟧⟦h|Roadmap⟧",
+          "",
+          "Two milestones are planned for the first release.",
+          "",
+          "⟦m|## ⟧⟦h|MVP⟧",
+          "",
+          "⟦m|1. ⟧Open, read and edit a file",
+          "⟦m|2. ⟧Save, with a warning before losing changes",
+          "",
+          "⟦m|> [!warning] ⟧⟦h|Not yet decided⟧",
+          "⟦m|> ⟧Whether the theme choice lives in the More options menu.",
+          "",
+          "§⟦m|```⟧⟦tg|mermaid⟧",
+          "§⟦kw|sequenceDiagram⟧",
+          "§  Reader⟦tg|->>⟧MdFlip⟦m|:⟧ ⟦st|Ctrl+O⟧",
+          "§  MdFlip⟦tg|->>⟧Disk⟦m|:⟧ ⟦st|read roadmap.md⟧",
+          "§  Disk⟦tg|-->>⟧MdFlip⟦m|:⟧ ⟦st|content⟧",
+          "§  MdFlip⟦tg|-->>⟧Reader⟦m|:⟧ ⟦st|preview⟧",
+          "§⟦m|```⟧",
+        ],
+        untitled: [""],
+      };
+      (function () {
+        var PEN =
+          '<svg class="i" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
+        var BOOK =
+          '<svg class="i" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+        var CHECK = '<svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
+        var FILES = { "notes.md": "notes", "roadmap.md": "roadmap" };
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+        var app = $("app");
+        var S = {
+          screen: "doc",
+          file: "notes.md",
+          doc: "notes",
+          mode: "preview",
+          dirty: false,
+          menu: false,
+          sub: null,
+          theme: "system",
+          dialog: null,
+          pending: null,
+          cur: 2,
+          error: "",
+          recent: ["notes.md", "roadmap.md", "meeting-2026-12-18.md"],
+          hinted: false,
+        };
+        var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+        var tt;
+        function esc(t) {
+          return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+        function segs(line) {
+          var out = "",
+            re = /⟦([\w ]+)\|([^⟧]*)⟧|([^⟦]+)/g,
+            m;
+          while ((m = re.exec(line)))
+            out += m[3] != null ? esc(m[3]) : '<span class="' + m[1] + '">' + esc(m[2]) + "</span>";
+          return out;
+        }
+        function set(p) {
+          for (var k in p) S[k] = p[k];
+          render();
+        }
+        function say(msg) {
+          clearTimeout(tt);
+          $("toast").textContent = msg;
+          $("toast").hidden = false;
+          tt = setTimeout(function () {
+            $("toast").hidden = true;
+          }, 3200);
+        }
+        function guard(a) {
+          if (S.dirty) set({ dialog: "unsaved", pending: a, menu: false, sub: null });
+          else run(a);
+        }
+        function run(a) {
+          if (!a) return;
+          if (a.type === "open") doOpen(a.name);
+          if (a.type === "new")
+            set({
+              screen: "doc",
+              file: "Untitled",
+              doc: "untitled",
+              mode: "edit",
+              dirty: false,
+              cur: 0,
+              error: "",
+              dialog: null,
+              menu: false,
+              sub: null,
+            });
+          if (a.type === "close") {
+            set({ screen: "empty", dirty: false, dialog: null, error: "" });
+            say("In the app, the window closes here. The mockup shows the empty state instead.");
+          }
+        }
+        function doOpen(name) {
+          if (!FILES[name]) {
+            set({
+              screen: "empty",
+              dialog: null,
+              menu: false,
+              sub: null,
+              error: '"' + name + '" can no longer be found. It was removed from the recent files.',
+              recent: S.recent.filter(function (r) {
+                return r !== name;
+              }),
+            });
+            return;
+          }
+          set({
+            screen: "doc",
+            file: name,
+            doc: FILES[name],
+            mode: "preview",
+            dirty: false,
+            cur: 0,
+            dialog: null,
+            menu: false,
+            sub: null,
+            error: "",
+            recent: [name]
+              .concat(
+                S.recent.filter(function (r) {
+                  return r !== name;
+                }),
+              )
+              .slice(0, 10),
+          });
+          $("scroll").scrollTop = 0;
+        }
+        function toggleMode() {
+          if (S.screen !== "doc") return;
+          set({ mode: S.mode === "preview" ? "edit" : "preview", menu: false, sub: null });
+          $("scroll").scrollTop = 0;
+        }
+        function save() {
+          if (S.screen !== "doc") return;
+          if (S.file === "Untitled") {
+            saveAs();
+            return;
+          }
+          set({ dirty: false, menu: false, sub: null });
+          say("Saved " + S.file + ".");
+        }
+        function saveAs() {
+          if (S.screen !== "doc") return;
+          $("saveName").value =
+            S.file === "Untitled" ? "Untitled" : S.file.replace(/\.md$/, "") + " copy";
+          set({ dialog: "saveas", menu: false, sub: null });
+          setTimeout(function () {
+            $("saveName").focus();
+            $("saveName").select();
+          }, 0);
+        }
+        function confirmSaveAs() {
+          var n = $("saveName").value.trim() || "Untitled";
+          if (!/\.(md|markdown)$/i.test(n)) n += ".md";
+          var p = S.pending;
+          set({
+            file: n,
+            dirty: false,
+            dialog: null,
+            pending: null,
+            recent: [n]
+              .concat(
+                S.recent.filter(function (r) {
+                  return r !== n;
+                }),
+              )
+              .slice(0, 10),
+          });
+          say("Saved as " + n + ".");
+          app.focus();
+          run(p);
+        }
+        var acts = {
+          new: function () {
+            set({ menu: false, sub: null });
+            guard({ type: "new" });
+          },
+          open: function () {
+            set({ dialog: "open", menu: false, sub: null });
+          },
+          save: save,
+          saveas: saveAs,
+          confirmSaveAs: confirmSaveAs,
+          cancel: function () {
+            set({ dialog: null, pending: null });
+            app.focus();
+          },
+          discard: function () {
+            var p = S.pending;
+            set({ dirty: false, dialog: null, pending: null });
+            run(p);
+          },
+          unsavedSave: function () {
+            if (S.file === "Untitled") {
+              $("saveName").value = "Untitled";
+              set({ dialog: "saveas" });
+              return;
+            }
+            var p = S.pending;
+            say("Saved " + S.file + ".");
+            set({ dirty: false, dialog: null, pending: null });
+            run(p);
+          },
+        };
+        app.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-act]");
+          if (b) {
+            acts[b.dataset.act]();
+            return;
+          }
+          var f = e.target.closest("[data-file]");
+          if (f) {
+            set({ dialog: null });
+            guard({ type: "open", name: f.dataset.file });
+            return;
+          }
+          var r = e.target.closest("[data-recent]");
+          if (r) {
+            set({ menu: false, sub: null });
+            guard({ type: "open", name: r.dataset.recent });
+            return;
+          }
+          var t = e.target.closest("[data-theme]");
+          if (t) {
+            set({ theme: t.dataset.theme, menu: false, sub: null });
+            return;
+          }
+          var l = e.target.closest(".ln");
+          if (l) {
+            set({ cur: +l.dataset.i });
+          }
+        });
+        $("toggle").addEventListener("click", toggleMode);
+        $("more").addEventListener("click", function () {
+          set({ menu: !S.menu, sub: null });
+        });
+        $("menuScrim").addEventListener("click", function () {
+          set({ menu: false, sub: null });
+        });
+        $("recentBtn").addEventListener("click", function () {
+          set({ sub: S.sub === "recent" ? null : "recent" });
+        });
+        $("themeBtn").addEventListener("click", function () {
+          set({ sub: S.sub === "theme" ? null : "theme" });
+        });
+        $("close").addEventListener("click", function () {
+          guard({ type: "close" });
+        });
+        $("scroll").addEventListener("scroll", function () {
+          $("header").style.borderBottomColor =
+            $("scroll").scrollTop > 0 ? "var(--border)" : "transparent";
+        });
+        if (mq && mq.addEventListener) mq.addEventListener("change", render);
+        app.addEventListener("keydown", function (e) {
+          if (e.target.id === "saveName") {
+            if (e.key === "Enter") confirmSaveAs();
+            if (e.key === "Escape") acts.cancel();
+            return;
+          }
+          var k = (e.key || "").toLowerCase();
+          if (e.key === "Escape") {
+            set({ menu: false, sub: null, dialog: null, pending: null });
+            return;
+          }
+          if (e.ctrlKey || e.metaKey) {
+            var hit = true;
+            if (k === "e") toggleMode();
+            else if (k === "s" && e.shiftKey) saveAs();
+            else if (k === "s") save();
+            else if (k === "o") set({ dialog: "open", menu: false, sub: null });
+            else if (k === "n") guard({ type: "new" });
+            else if (
+              (k === "b" || k === "i" || k === "k") &&
+              S.mode === "edit" &&
+              S.screen === "doc"
+            )
+              say(
+                "Ctrl+" +
+                  k.toUpperCase() +
+                  " formats the selection (story #81). Not simulated here.",
+              );
+            else hit = false;
+            if (hit) e.preventDefault();
+            return;
+          }
+          if (
+            S.screen === "doc" &&
+            S.mode === "edit" &&
+            !S.dialog &&
+            (e.key.length === 1 || e.key === "Enter" || e.key === "Backspace")
+          ) {
+            e.preventDefault();
+            if (!S.dirty) set({ dirty: true });
+            if (!S.hinted) {
+              S.hinted = true;
+              say(
+                "Typing is simulated: the document is now marked as changed (•). Try Ctrl+S, or open another file.",
+              );
+            }
+          }
+        });
+        function render() {
+          var dark = S.theme === "dark" || (S.theme === "system" && mq && mq.matches);
+          app.className = "app " + (dark ? "t-dark" : "t-light");
+          document.body.className = dark ? "dk" : "";
+          var isDoc = S.screen === "doc",
+            isEdit = isDoc && S.mode === "edit",
+            isPrev = isDoc && S.mode === "preview";
+          var nm = S.file + (S.dirty ? " •" : "");
+          $("wtitle").textContent = isDoc ? nm + " — MdFlip" : "MdFlip";
+          document.title = (isDoc ? nm + " — " : "") + "MdFlip interactive mockup";
+          $("hname").textContent = isDoc ? nm : "";
+          $("toggle").hidden = !isDoc;
+          var lbl = isEdit ? "Read (Ctrl+E)" : "Edit (Ctrl+E)";
+          $("toggle").innerHTML = isEdit ? BOOK : PEN;
+          $("toggle").title = lbl;
+          $("toggle").setAttribute("aria-label", lbl);
+          $("more").classList.toggle("on", S.menu);
+          $("more").setAttribute("aria-expanded", String(S.menu));
+          $("menu").hidden = !S.menu;
+          $("menuScrim").hidden = !S.menu;
+          $("saveItems").hidden = !isDoc;
+          $("recentBtn").classList.toggle("on", S.sub === "recent");
+          $("themeBtn").classList.toggle("on", S.sub === "theme");
+          $("themeName").textContent = S.theme.charAt(0).toUpperCase() + S.theme.slice(1);
+          $("recentSub").hidden = S.sub !== "recent";
+          $("recentSub").innerHTML = S.recent
+            .slice(0, 10)
+            .map(function (r) {
+              return (
+                '<button type="button" role="menuitem" class="mi" data-recent="' +
+                esc(r) +
+                '"><span class="sp">' +
+                esc(r) +
+                "</span></button>"
+              );
+            })
+            .join("");
+          $("themeSub").hidden = S.sub !== "theme";
+          $("themeSub").innerHTML = ["system", "light", "dark"]
+            .map(function (t) {
+              return (
+                '<button type="button" role="menuitemradio" aria-checked="' +
+                (t === S.theme) +
+                '" class="mi" data-theme="' +
+                t +
+                '"><span style="width:16px;display:grid;color:var(--accent)">' +
+                (t === S.theme ? CHECK : "") +
+                '</span><span class="sp">' +
+                t.charAt(0).toUpperCase() +
+                t.slice(1) +
+                "</span></button>"
+              );
+            })
+            .join("");
+          $("empty").hidden = isDoc;
+          $("docwrap").hidden = !isDoc;
+          $("err").hidden = !S.error;
+          $("err").textContent = S.error;
+          $("emptyRecent").innerHTML = S.recent
+            .slice(0, 5)
+            .map(function (r) {
+              return (
+                '<button type="button" class="lk" data-recent="' +
+                esc(r) +
+                '">' +
+                esc(r) +
+                "</button>"
+              );
+            })
+            .join("");
+          $("src").hidden = !isEdit;
+          if (isEdit)
+            $("src").innerHTML = (SRC[S.doc] || [""])
+              .map(function (raw, i) {
+                var fc = raw.charAt(0) === "§";
+                return (
+                  '<div class="ln ' +
+                  (fc ? "fc " : "") +
+                  (i === S.cur ? "cur" : "") +
+                  '" data-i="' +
+                  i +
+                  '"><span class="no">' +
+                  (i + 1) +
+                  "</span>" +
+                  segs(fc ? raw.slice(1) : raw) +
+                  (i === S.cur && raw === "" ? '<span class="caret"></span>' : "") +
+                  "</div>"
+                );
+              })
+              .join("");
+          $("pv-notes").hidden = !(isPrev && S.doc === "notes");
+          $("pv-roadmap").hidden = !(isPrev && S.doc === "roadmap");
+          $("pv-untitled").hidden = !(isPrev && S.doc === "untitled");
+          $("dlgOpen").hidden = S.dialog !== "open";
+          $("dlgSaveAs").hidden = S.dialog !== "saveas";
+          $("dlgUnsaved").hidden = S.dialog !== "unsaved";
+          $("unsavedName").textContent = S.file;
+        }
+        render();
+      })();
+    </script>
+  </body>
+</html>

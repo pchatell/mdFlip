@@ -66,6 +66,8 @@ Writers edit the Markdown source comfortably, with syntax highlighting for Markd
 
 The app feels calm and elegant, with a minimal Typora-like reading layout in light and dark themes.
 
+The look is specified in [`docs/style-guide.md`](style-guide.md) and shown in the clickable mockup [`docs/mockup/index.html`](mockup/index.html), which stories of every epic can point to.
+
 | Ref | Item | Persona | Type | Priority | Size |
 |---|---|---|---|---|---|
 | [5.1](https://github.com/pchatell/mdFlip/issues/32) | Read in a clean, elegant layout | reader | story | P0 | M |
