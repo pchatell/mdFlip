@@ -72,7 +72,8 @@ jobs:
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           printf '%s\nFix run %s of %s.\n\n%s\n' "$MARKER" "$((runs + 1))" "$MAX_FIX_RUNS" "$REASON" > start.md
-          gh api "repos/$REPO/issues/$PR/comments" -F body=@start.md >/dev/null
+          marker_id=$(gh api "repos/$REPO/issues/$PR/comments" -F body=@start.md --jq .id)
+          echo "marker_id=$marker_id" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
       - if: steps.pr.outputs.go == 'true'
         uses: actions/checkout@v7
@@ -126,6 +127,7 @@ jobs:
         env:
           PUSH_TOKEN: ${{ secrets.AGENTS_PUSH_TOKEN }}
           HEAD: ${{ steps.pr.outputs.head }}
+          MARKER_ID: ${{ steps.pr.outputs.marker_id }}
         run: |
           set -euo pipefail
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$HEAD")" ]; then
@@ -139,10 +141,16 @@ jobs:
               exit 0
             fi
             # A red CI with nothing to fix in the code (runner, network, mirror): re-run its failed
-            # jobs once. A failure on the re-run starts a new, counted fix run.
+            # jobs once. That run is not counted: its marker comment loses the marker. A failure on
+            # the re-run starts a new, counted fix run. A real failure the developer missed costs
+            # one CI cycle this way, bounded by run_attempt = 1.
             run=$(grep -oE 'actions/runs/[0-9]+' <<<"$REASON" | head -1 | cut -d/ -f3 || true)
             if [ -n "$run" ] && [ "$(gh api "repos/$REPO/actions/runs/$run" --jq .run_attempt)" = 1 ]; then
               gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" >/dev/null
+              if [ -n "$MARKER_ID" ]; then
+                printf 'Fix run not counted: nothing to fix in the code, CI run %s runs again.\n\n%s\n' "$run" "$REASON" > uncounted.md
+                gh api -X PATCH "repos/$REPO/issues/comments/$MARKER_ID" -F body=@uncounted.md >/dev/null
+              fi
               gh api "repos/$REPO/issues/$PR/comments" \
                 -f body="The fix run found nothing to fix in the code: the failed jobs of CI run $run run again once." >/dev/null
               exit 0
