@@ -264,7 +264,9 @@ Only colour and background transitions, `120ms ease-out`. No animated layout. `p
 
 ### Dark theme
 
-For stories #33 ("Follow the system light or dark theme"), #34 and #26. Story #32 delivers the light theme only, but the tokens are named so the dark theme only swaps values under `[data-theme="dark"]`.
+Delivered by story #33 ("Follow the system light or dark theme"), used by #34 and #26. The dark theme only swaps values: `theme.css` sets them under `@media (prefers-color-scheme: dark)`, so MdFlip follows the system appearance at launch and while it runs, without a reload. `:root` declares `color-scheme: light dark` so native parts (scrollbars, form controls) follow too. The manual choice (#34) adds its `[data-theme]` selectors to the same block. The code colours are in [Code highlighting](#code-highlighting) and the callout colours in [Callouts](#callouts).
+
+On Linux, WebKitGTK reports the GTK theme preference (`gtk-application-prefer-dark-theme`, set by the desktop's dark style), which most desktops keep in step with their appearance setting.
 
 | Token | Value | Contrast |
 | --- | --- | --- |
@@ -302,7 +304,7 @@ All six pass 4.5:1 on `--color-surface` in both themes.
 
 ## Tokens
 
-The tokens to put in `ui/src/views/theme.css`, replacing the placeholder values there:
+The light values of `ui/src/views/theme.css` (the dark values are in [Dark theme](#dark-theme)):
 
 ```css
 :root {
@@ -358,5 +360,7 @@ Story #32's scenarios assert on computed styles in the `@ui` runner (Chromium an
 | Careful typography: code blocks | monospace family from `--font-code`, 14 px, background `--color-surface`, radius 6 px, `overflow-x: auto` |
 | Careful typography: tables | collapsed 1 px borders in `--color-border`, header weight 600 on `--color-surface` |
 | Resizing the window | at 500 px wide, `document.documentElement.scrollWidth` is not greater than its `clientWidth` |
+
+Story #33's scenarios emulate the system appearance with `prefers-color-scheme` and assert the body's computed background and text colours: `rgb(255, 255, 255)` and `rgb(31, 35, 40)` in the light theme, `rgb(28, 29, 33)` and `rgb(227, 228, 232)` in the dark theme. The change scenario switches the emulated appearance without reloading the page.
 
 A token change updates this guide in the same pull request.
