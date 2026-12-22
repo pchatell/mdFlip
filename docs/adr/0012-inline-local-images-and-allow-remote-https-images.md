@@ -20,6 +20,7 @@ Story #21 shows images referenced by a document: relative to the document's fold
 ## Consequences
 
 - The webview never reads the disk. Opening time and the IPC payload grow with the size of the local images (bounded per image); the 5,000-line rendering budget, measured without images, is unchanged.
+- Known limit: nothing caps the number of images or their total size. A document with many large local images is read synchronously on open and inlined whole into the IPC payload (base64 adds a third), so the open can stall and the payload reach hundreds of MB. A total budget per document, with placeholders once it is spent, is a change of the performance budget and of the shown behaviour: it needs its own story or decision.
 - SVG is shown only through `<img>`, where its scripts never run.
 - Remote hosts see the reader's IP address when a document with remote images is opened; `http:` images are blocked by the CSP and show nothing.
 - An image in a parent folder (`../img/logo.png`) is a placeholder; widening this is a new decision.
