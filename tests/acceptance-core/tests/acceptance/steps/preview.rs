@@ -14,6 +14,7 @@ use cucumber::{given, then, when};
 use mdflip_application::{FollowLink, FollowedLink, OpenDocument, RenderPreview};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
 use std::fs;
+use std::path::Path;
 
 /// Opens `name` as the app does: read through the dialog, render, show.
 fn open_and_render(world: &mut AcceptanceWorld, name: &str) {
@@ -152,7 +153,10 @@ fn click_link(world: &mut AcceptanceWorld, href: String) {
     let has_link = |html: &str| html.contains(&format!(r#"href="{href}""#));
     assert!(has_link(html(world)), "the document has no link to {href}");
     let target = world.dir.path().join(&href);
-    if href.ends_with(".md") && !href.starts_with("missing") && !target.exists() {
+    let is_markdown = Path::new(&href)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if is_markdown && !href.starts_with("missing") && !target.exists() {
         fs::write(
             &target,
             format!("# {}\n\nThe linked document.\n", href.trim_end_matches(".md")),
