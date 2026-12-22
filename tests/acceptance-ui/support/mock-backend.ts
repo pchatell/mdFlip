@@ -37,6 +37,8 @@ export class MockBackend {
   readonly followed: string[] = [];
   /** Every URL handed to the system browser, in order. */
   readonly browser: string[] = [];
+  /** Every command the UI invoked, in order. */
+  readonly commands: string[] = [];
 
   constructor(private readonly page: Page) {}
 
@@ -65,6 +67,7 @@ export class MockBackend {
   }
 
   private invoke(command: string, args: unknown): Reply {
+    this.commands.push(command);
     switch (command) {
       case "open_document":
         return this.openDocument();
@@ -110,6 +113,11 @@ export class MockBackend {
 
   addFile(name: string, file: MockFile): void {
     this.files.set(name, file);
+  }
+
+  /** What the backend holds for `name`, if anything. */
+  file(name: string): MockFile | undefined {
+    return this.files.get(name);
   }
 
   /** Whether `addFile` was called for `name`. */
