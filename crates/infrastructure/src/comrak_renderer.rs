@@ -1,10 +1,15 @@
 //! The Markdown renderer: `comrak` for standard Markdown, then `ammonia` to remove
-//! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010).
+//! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010,
+//! ADR 0012).
 
 use comrak::adapters::{HeadingAdapter, HeadingMeta};
-use comrak::{Anchorizer, Options, options::Plugins};
-use mdflip_application::{MarkdownRenderer, RenderedHtml};
-use std::fmt;
+use comrak::html::{ChildRendering, format_node_default};
+use comrak::nodes::{AstNode, NodeValue};
+use comrak::{Anchorizer, Arena, Options, create_formatter, options::Plugins};
+use mdflip_application::{MarkdownRenderer, PreviewImage, RenderedHtml};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt::{self, Write as _};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// Prefix of every `id` in the preview, so that a heading named `location`
@@ -12,16 +17,35 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 /// leads to the heading `id="user-content-install"`.
 pub const HEADING_ID_PREFIX: &str = "user-content-";
 
+/// Class of the element that stands for an image the preview cannot show.
+pub const IMAGE_PLACEHOLDER_CLASS: &str = "image-placeholder";
+
 /// The sanitizer: `ammonia`'s defaults, plus `id` on headings, always
-/// prefixed with [`HEADING_ID_PREFIX`].
+/// prefixed with [`HEADING_ID_PREFIX`], the image placeholder class on
+/// `span`, and `data:image/...` URLs on `img src` only (ADR 0012).
 static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut builder = ammonia::Builder::default();
     for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
         builder.add_tag_attributes(heading, ["id"]);
     }
     builder.id_prefix(Some(HEADING_ID_PREFIX));
+    builder.add_allowed_classes("span", [IMAGE_PLACEHOLDER_CLASS]);
+    builder.add_url_schemes(["data"]);
+    builder.attribute_filter(only_images_hold_data);
     builder
 });
+
+/// Keeps a `data:` URL only as the `src` of an `img`, and only for an
+/// image type. `ammonia` has already checked the scheme of every URL
+/// attribute when it calls this.
+fn only_images_hold_data<'u>(element: &str, attribute: &str, value: &'u str) -> Option<Cow<'u, str>> {
+    let lowered = value.trim_start().get(..11).unwrap_or(value).to_ascii_lowercase();
+    if !lowered.starts_with("data:") {
+        return Some(Cow::Borrowed(value));
+    }
+    let image = element == "img" && attribute == "src" && lowered.starts_with("data:image/");
+    image.then_some(Cow::Borrowed(value))
+}
 
 /// Renders standard Markdown with `comrak` and sanitizes the result with `ammonia`.
 ///
@@ -32,18 +56,74 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
 ///
 /// Each heading gets the GitHub-style `id` of its text (`Install` gives
 /// `user-content-install`), so that anchor links have a target.
+///
+/// Each image is written as the caller says: kept, with its `src` replaced
+/// by a `data:` URL, or replaced by `<span class="image-placeholder">`
+/// holding its alt text.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ComrakRenderer;
 
 impl MarkdownRenderer for ComrakRenderer {
-    fn render(&self, markdown: &str) -> RenderedHtml {
+    fn render(&self, markdown: &str, images: &dyn Fn(&str) -> PreviewImage) -> RenderedHtml {
+        let options = Options::default();
+        let arena = Arena::new();
+        let root = comrak::parse_document(&arena, markdown, &options);
+        let mut shown = HashMap::new();
+        for node in root.descendants() {
+            if let NodeValue::Image(ref link) = node.data().value {
+                shown.insert(node_key(node), images(&link.url));
+            }
+        }
         let headings = HeadingIds::default();
         let mut plugins = Plugins::default();
         plugins.render.heading_adapter = Some(&headings);
-        let html = comrak::markdown_to_html_with_plugins(markdown, &Options::default(), &plugins);
+        let mut html = String::new();
+        // Writing to a `String` cannot fail.
+        let _ = ImageFormatter::format_document_with_plugins(root, &options, &mut html, &plugins, shown);
         RenderedHtml::new(SANITIZER.clean(&html).to_string())
     }
 }
+
+/// Identifies an image node of the document being rendered.
+fn node_key(node: &AstNode<'_>) -> usize {
+    std::ptr::from_ref(node).addr()
+}
+
+create_formatter!(ImageFormatter<HashMap<usize, PreviewImage>>, {
+    NodeValue::Image(..) => |context, node, entering| {
+        let key = node_key(node);
+        if entering {
+            // Take the data URL out, so that it is not copied; the exit only
+            // needs to know how the image was shown.
+            let shown = context.user.remove(&key).unwrap_or(PreviewImage::Placeholder);
+            let rendering = match &shown {
+                PreviewImage::Remote => format_node_default(context, node, entering)?,
+                PreviewImage::Inline(url) => {
+                    context.write_str("<img src=\"")?;
+                    context.escape_href(url)?;
+                    context.write_str("\" alt=\"")?;
+                    ChildRendering::Plain
+                }
+                PreviewImage::Placeholder => {
+                    write!(context, "<span class=\"{IMAGE_PLACEHOLDER_CLASS}\">")?;
+                    ChildRendering::Plain
+                }
+            };
+            let exit = match shown {
+                PreviewImage::Inline(_) => PreviewImage::Inline(String::new()),
+                other => other,
+            };
+            context.user.insert(key, exit);
+            return Ok(rendering);
+        }
+        match context.user.get(&key) {
+            Some(PreviewImage::Remote | PreviewImage::Inline(_)) => {
+                return format_node_default(context, node, entering);
+            }
+            _ => context.write_str("</span>")?,
+        }
+    },
+});
 
 /// Writes `<hN id="user-content-<slug>">`, the slugs unique within one
 /// document (`intro`, `intro-1`…). Unlike `comrak`'s `header_id_prefix`, it
@@ -81,7 +161,11 @@ mod tests {
     use super::*;
 
     fn render(markdown: &str) -> String {
-        ComrakRenderer.render(markdown).into_string()
+        render_with(markdown, |_| PreviewImage::Remote)
+    }
+
+    fn render_with(markdown: &str, images: impl Fn(&str) -> PreviewImage) -> String {
+        ComrakRenderer.render(markdown, &images).into_string()
     }
 
     #[test]
@@ -173,5 +257,87 @@ mod tests {
             assert!(!html.contains("onerror"), "{markdown:?} gave {html:?}");
             assert!(!html.contains("javascript:"), "{markdown:?} gave {html:?}");
         }
+    }
+
+    #[test]
+    fn a_kept_image_keeps_its_source_and_alt_text() {
+        assert_eq!(
+            render("![The logo](https://example.com/logo.png \"Logo\")"),
+            "<p><img src=\"https://example.com/logo.png\" alt=\"The logo\" title=\"Logo\"></p>\n"
+        );
+    }
+
+    #[test]
+    fn each_image_is_shown_as_the_caller_says() {
+        let html = render_with("![a](one.png) ![b](two.png) ![*c*](three.png)", |src| match src {
+            "one.png" => PreviewImage::Inline("data:image/png;base64,Zm9v".into()),
+            "two.png" => PreviewImage::Placeholder,
+            _ => PreviewImage::Remote,
+        });
+        assert_eq!(
+            html,
+            concat!(
+                "<p><img src=\"data:image/png;base64,Zm9v\" alt=\"a\"> ",
+                "<span class=\"image-placeholder\">b</span> ",
+                "<img src=\"three.png\" alt=\"c\"></p>\n"
+            )
+        );
+    }
+
+    #[test]
+    fn a_placeholder_shows_the_alt_text_as_text_only() {
+        assert_eq!(
+            render_with("before ![a <b> & *c*](x.png \"t\") after", |_| {
+                PreviewImage::Placeholder
+            }),
+            "<p>before <span class=\"image-placeholder\">a &lt;b&gt; &amp; c</span> after</p>\n"
+        );
+    }
+
+    #[test]
+    fn an_image_in_a_link_or_an_alt_text_is_shown_too() {
+        let html = render_with(
+            "[![x](a.png)](https://a.b) ![out ![in](b.png)](c.png)",
+            |src| match src {
+                "a.png" => PreviewImage::Inline("data:image/gif;base64,R0lG".into()),
+                _ => PreviewImage::Placeholder,
+            },
+        );
+        assert_eq!(
+            html,
+            concat!(
+                "<p><a href=\"https://a.b\" rel=\"noopener noreferrer\">",
+                "<img src=\"data:image/gif;base64,R0lG\" alt=\"x\"></a> ",
+                "<span class=\"image-placeholder\">out in</span></p>\n"
+            )
+        );
+    }
+
+    #[test]
+    fn data_urls_are_kept_on_image_sources_only() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        assert_eq!(
+            clean("<img src=\"data:image/svg+xml;base64,PHN2Zy8+\">"),
+            "<img src=\"data:image/svg+xml;base64,PHN2Zy8+\">"
+        );
+        assert_eq!(clean("<img src=\"data:text/html,hi\">"), "<img>");
+        assert_eq!(
+            clean("<a href=\"data:image/png;base64,AAAA\">x</a>"),
+            "<a rel=\"noopener noreferrer\">x</a>"
+        );
+        assert_eq!(
+            clean("<a href=\" DATA:text/html,hi\">x</a>"),
+            "<a rel=\"noopener noreferrer\">x</a>"
+        );
+    }
+
+    #[test]
+    fn only_the_placeholder_class_is_kept() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        assert_eq!(
+            clean("<span class=\"image-placeholder evil\">a</span>"),
+            "<span class=\"image-placeholder\">a</span>"
+        );
+        assert_eq!(clean("<p class=\"image-placeholder\">a</p>"), "<p>a</p>");
     }
 }
