@@ -32,7 +32,7 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     builder
 });
 
-/// The `comrak` options: CommonMark plus the GitHub extensions of #19
+/// The `comrak` options: `CommonMark` plus the GitHub extensions of #19
 /// (tables, task lists, strikethrough, autolinks). Footnotes, shortcodes and
 /// the other extensions stay off; raw HTML stays dropped (`unsafe` off).
 static OPTIONS: LazyLock<Options<'static>> = LazyLock::new(|| {
@@ -218,6 +218,18 @@ mod tests {
         assert_eq!(render(":smile:"), "<p>:smile:</p>\n");
     }
 
+    /// The attributes of the single tag `html`, sorted: `ammonia` adds the
+    /// ones it sets in no fixed order.
+    fn attributes(html: &str) -> Vec<&str> {
+        let inner = html
+            .strip_prefix("<input")
+            .and_then(|rest| rest.strip_suffix('>'))
+            .unwrap_or_else(|| panic!("not a single input: {html:?}"));
+        let mut attributes: Vec<&str> = inner.split_whitespace().collect();
+        attributes.sort_unstable();
+        attributes
+    }
+
     #[test]
     fn an_input_is_always_an_inert_checkbox() {
         let clean = |html: &str| SANITIZER.clean(html).to_string();
@@ -228,14 +240,14 @@ mod tests {
             "<input type=\"image\" src=\"javascript:alert(1)\" formaction=\"x\">",
         ] {
             assert_eq!(
-                clean(html),
-                "<input type=\"checkbox\" disabled=\"\">",
+                attributes(&clean(html)),
+                ["disabled=\"\"", "type=\"checkbox\""],
                 "cleaning {html:?}"
             );
         }
         assert_eq!(
-            clean("<input type=\"checkbox\" checked>"),
-            "<input type=\"checkbox\" checked=\"\" disabled=\"\">"
+            attributes(&clean("<input type=\"checkbox\" checked>")),
+            ["checked=\"\"", "disabled=\"\"", "type=\"checkbox\""]
         );
     }
 
