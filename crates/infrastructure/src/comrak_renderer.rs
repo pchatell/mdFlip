@@ -1,5 +1,6 @@
 //! The Markdown renderer: `comrak` for standard Markdown, then `ammonia` to remove
-//! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010).
+//! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010,
+//! ADR 0012).
 
 use comrak::adapters::{HeadingAdapter, HeadingMeta};
 use comrak::{Anchorizer, Options, options::Plugins};
@@ -13,7 +14,9 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 pub const HEADING_ID_PREFIX: &str = "user-content-";
 
 /// The sanitizer: `ammonia`'s defaults, plus `id` on headings, always
-/// prefixed with [`HEADING_ID_PREFIX`].
+/// prefixed with [`HEADING_ID_PREFIX`], plus the inert task checkbox: an
+/// `<input>` that keeps only `checked`, and is always `type="checkbox"` and
+/// `disabled` whatever it came with (ADR 0012).
 static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut builder = ammonia::Builder::default();
     for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
@@ -21,12 +24,30 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     }
     builder.id_prefix(Some(HEADING_ID_PREFIX));
     builder
+        .add_tags(["input"])
+        .add_tag_attributes("input", ["checked"])
+        .add_tag_attribute_values("input", "type", ["checkbox"])
+        .set_tag_attribute_value("input", "type", "checkbox")
+        .set_tag_attribute_value("input", "disabled", "");
+    builder
+});
+
+/// The `comrak` options: CommonMark plus the GitHub extensions of #19
+/// (tables, task lists, strikethrough, autolinks). Footnotes, shortcodes and
+/// the other extensions stay off; raw HTML stays dropped (`unsafe` off).
+static OPTIONS: LazyLock<Options<'static>> = LazyLock::new(|| {
+    let mut options = Options::default();
+    options.extension.table = true;
+    options.extension.tasklist = true;
+    options.extension.strikethrough = true;
+    options.extension.autolink = true;
+    options
 });
 
 /// Renders standard Markdown with `comrak` and sanitizes the result with `ammonia`.
 ///
-/// GitHub extensions and code highlighting are off: their stories enable
-/// them. Raw HTML in the Markdown is dropped by `comrak` already, and
+/// Tables, task lists, strikethrough and autolinks are on; footnotes,
+/// shortcodes and code highlighting are off. Raw HTML in the Markdown is dropped by `comrak` already, and
 /// `ammonia` removes scripts, event attributes and `javascript:` links
 /// from whatever comes out, as a second barrier.
 ///
@@ -40,7 +61,7 @@ impl MarkdownRenderer for ComrakRenderer {
         let headings = HeadingIds::default();
         let mut plugins = Plugins::default();
         plugins.render.heading_adapter = Some(&headings);
-        let html = comrak::markdown_to_html_with_plugins(markdown, &Options::default(), &plugins);
+        let html = comrak::markdown_to_html_with_plugins(markdown, &OPTIONS, &plugins);
         RenderedHtml::new(SANITIZER.clean(&html).to_string())
     }
 }
@@ -155,8 +176,67 @@ mod tests {
     }
 
     #[test]
-    fn github_extensions_are_off() {
-        assert_eq!(render("~~gone~~"), "<p>~~gone~~</p>\n");
+    fn renders_the_github_extensions() {
+        for (markdown, html) in [
+            (
+                "- [x] done",
+                "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\"> done</li>\n</ul>\n",
+            ),
+            (
+                "- [ ] todo",
+                "<ul>\n<li><input type=\"checkbox\" disabled=\"\"> todo</li>\n</ul>\n",
+            ),
+            ("~~old~~", "<p><del>old</del></p>\n"),
+            (
+                "https://example.com",
+                "<p><a href=\"https://example.com\" rel=\"noopener noreferrer\">https://example.com</a></p>\n",
+            ),
+        ] {
+            assert_eq!(render(markdown), html, "rendering {markdown:?}");
+        }
+    }
+
+    #[test]
+    fn renders_a_pipe_table_with_its_alignment() {
+        assert_eq!(
+            render("| Name | Age |\n| :--- | ---: |\n| Ann | 7 |\n"),
+            concat!(
+                "<table>\n<thead>\n<tr>\n",
+                "<th align=\"left\">Name</th>\n<th align=\"right\">Age</th>\n",
+                "</tr>\n</thead>\n<tbody>\n<tr>\n",
+                "<td align=\"left\">Ann</td>\n<td align=\"right\">7</td>\n",
+                "</tr>\n</tbody>\n</table>\n",
+            )
+        );
+    }
+
+    #[test]
+    fn footnotes_and_shortcodes_stay_off() {
+        let footnote = render("Text[^1]\n\n[^1]: Note.\n");
+        assert!(!footnote.contains("<sup"), "{footnote:?}");
+        assert!(!footnote.contains("footnote"), "{footnote:?}");
+        assert_eq!(render(":smile:"), "<p>:smile:</p>\n");
+    }
+
+    #[test]
+    fn an_input_is_always_an_inert_checkbox() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        for html in [
+            "<input type=\"text\" value=\"x\" name=\"n\">",
+            "<input>",
+            "<input type=\"checkbox\" onclick=\"alert(1)\" style=\"x\" class=\"c\">",
+            "<input type=\"image\" src=\"javascript:alert(1)\" formaction=\"x\">",
+        ] {
+            assert_eq!(
+                clean(html),
+                "<input type=\"checkbox\" disabled=\"\">",
+                "cleaning {html:?}"
+            );
+        }
+        assert_eq!(
+            clean("<input type=\"checkbox\" checked>"),
+            "<input type=\"checkbox\" checked=\"\" disabled=\"\">"
+        );
     }
 
     #[test]
@@ -167,11 +247,18 @@ mod tests {
             "<img src=x onerror=alert(1)>",
             "[click](javascript:alert(1))",
             "<a href=\"javascript:alert(1)\">click</a>",
+            "javascript:alert(1)",
+            "www.example.com/\"onclick=\"alert(1)",
+            "- [x] <input onclick=alert(1)>",
+            "| a |\n| - |\n| <img src=x onerror=alert(1)> |",
         ] {
             let html = render(markdown).to_ascii_lowercase();
             assert!(!html.contains("<script"), "{markdown:?} gave {html:?}");
             assert!(!html.contains("onerror"), "{markdown:?} gave {html:?}");
-            assert!(!html.contains("javascript:"), "{markdown:?} gave {html:?}");
+            // An event attribute follows a space inside a tag; the same
+            // characters escaped in a URL or a text are harmless.
+            assert!(!html.contains(" onclick"), "{markdown:?} gave {html:?}");
+            assert!(!html.contains("href=\"javascript:"), "{markdown:?} gave {html:?}");
         }
     }
 }
