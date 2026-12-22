@@ -3,12 +3,13 @@ import type { Screen } from "./document";
 import { afterRecentOpen, fileNameOf, toRecentFiles } from "./recent-files";
 
 const notes = {
+  id: 1,
   path: "/docs/notes.md",
   fileName: "notes.md",
   content: "# Notes",
   html: "<h1>Notes</h1>\n",
 };
-const showingNotes: Screen = { document: notes, error: null };
+const showingNotes: Screen = { documents: [notes], displayed: notes.id, error: null };
 
 describe("fileNameOf", () => {
   it.each([
@@ -49,7 +50,7 @@ describe("afterRecentOpen", () => {
       error: { kind: "NotFound", fileName: "a.md" },
     });
     expect(screen).toEqual({
-      document: notes,
+      ...showingNotes,
       error: 'The file "a.md" was not found. It was removed from the recent files.',
     });
   });
@@ -69,10 +70,17 @@ describe("afterRecentOpen", () => {
         status: "failed",
         error: { kind: "CannotRead", fileName: "a.md" },
       }),
-    ).toEqual({ document: notes, error: 'The file "a.md" cannot be read.' });
-    const other = { path: "/docs/a.md", fileName: "a.md", content: "# A", html: "<h1>A</h1>\n" };
+    ).toEqual({ ...showingNotes, error: 'The file "a.md" cannot be read.' });
+    const other = {
+      id: 2,
+      path: "/docs/a.md",
+      fileName: "a.md",
+      content: "# A",
+      html: "<h1>A</h1>\n",
+    };
     expect(afterRecentOpen(showingNotes, { status: "opened", document: other })).toEqual({
-      document: other,
+      documents: [notes, other],
+      displayed: other.id,
       error: null,
     });
   });

@@ -1,30 +1,46 @@
 <!-- Root view (docs/style-guide.md, "Interface"): the view header with the
-     file name and the More options menu, then the document area, which
-     scrolls under it and holds the reading column: an error banner and the
-     preview of the document with its links. It applies the theme the
-     reader chose (#34) to the root element.
+     file name, or the tabs from two open documents on (#91), and the More
+     options menu, then the document area, which scrolls under it and holds
+     the reading column: an error banner and the preview of the displayed
+     document with its links. Each tab keeps its reading position; Ctrl+Tab
+     and Ctrl+Shift+Tab move between tabs. It applies the theme the reader
+     chose (#34) to the root element.
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
+    adjacentTab,
     afterFollow,
     afterOpen,
     afterRecentOpen,
+    afterShow,
     anchorTarget,
     DEFAULT_THEME,
+    displayedDocument,
     emptyScreen,
     headerFileName,
+    positionOf,
+    rememberPosition,
+    shortcutStep,
+    showsTabs,
     themeAttribute,
+    type ReadingPositions,
     type Screen,
     type ThemeChoice,
   } from "../core";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { DocumentGateway } from "../gateways";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
+  import Tabs from "./Tabs.svelte";
 
   let { gateway }: { gateway: DocumentGateway } = $props();
 
   let screen: Screen = $state(emptyScreen);
+  const shown = $derived(displayedDocument(screen));
   let opening = $state(false);
+  /** The scrolling document area, whose offset each tab keeps. */
+  let area: HTMLElement | undefined = $state();
+  /** Where each tab was left, saved when another tab is displayed. */
+  let positions: ReadingPositions = new Map();
   /** Whether the document is scrolled: the header then shows its bottom border. */
   let scrolled = $state(false);
   /** Set once the reader chooses, so a late saved value does not override it. */
@@ -62,10 +78,38 @@
     }
   }
 
+  /**
+   * Shows `next`. When it displays another tab, the reading position of the
+   * tab left is saved and the one of the tab shown is restored.
+   */
+  async function display(next: Screen) {
+    const left = screen.displayed;
+    if (left !== null && next.displayed !== left && area) {
+      positions = rememberPosition(positions, left, area.scrollTop);
+    }
+    screen = next;
+    if (next.displayed !== left && next.displayed !== null) {
+      await tick();
+      if (area) {
+        area.scrollTop = positionOf(positions, next.displayed);
+        scrolled = area.scrollTop > 0;
+      }
+    }
+  }
+
+  /** Displays the tab `id`, then tells the backend, which sets the window title. */
+  async function showTab(id: number) {
+    if (id === screen.displayed) {
+      return;
+    }
+    await display(afterShow(screen, id));
+    await gateway.showDocument(id);
+  }
+
   async function open() {
     opening = true;
     try {
-      screen = afterOpen(screen, await gateway.openDocument());
+      await display(afterOpen(screen, await gateway.openDocument()));
     } finally {
       opening = false;
     }
@@ -74,9 +118,22 @@
   async function openRecent(path: string) {
     opening = true;
     try {
-      screen = afterRecentOpen(screen, await gateway.openRecentFile(path));
+      await display(afterRecentOpen(screen, await gateway.openRecentFile(path)));
     } finally {
       opening = false;
+    }
+  }
+
+  /** Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is. */
+  function onkeydown(event: KeyboardEvent) {
+    const step = shortcutStep(event);
+    if (step === null || !showsTabs(screen)) {
+      return;
+    }
+    event.preventDefault();
+    const next = adjacentTab(screen, step);
+    if (next !== null) {
+      void showTab(next);
     }
   }
 
@@ -108,12 +165,13 @@
       document.getElementById(anchor)?.scrollIntoView();
       return;
     }
-    if (opening) {
+    const source = screen.displayed;
+    if (opening || source === null) {
       return;
     }
     opening = true;
     try {
-      screen = afterFollow(screen, await gateway.followLink(href));
+      await display(afterFollow(screen, await gateway.followLink(source, href)));
     } finally {
       opening = false;
     }
@@ -131,8 +189,14 @@
   }
 </script>
 
+<svelte:window {onkeydown} />
+
 <header class="view-header" class:scrolled>
-  <span class="file-name">{headerFileName(screen)}</span>
+  {#if showsTabs(screen)}
+    <Tabs documents={screen.documents} displayed={screen.displayed} onshow={showTab} />
+  {:else}
+    <span class="file-name">{headerFileName(screen)}</span>
+  {/if}
   <div class="actions">
     <MoreOptionsMenu
       {gateway}
@@ -145,12 +209,12 @@
   </div>
 </header>
 
-<main class="document" {onscroll}>
+<main class="document" {onscroll} bind:this={area}>
   <div class="column">
     {#if screen.error}
       <p class="error" role="alert">{screen.error}</p>
     {/if}
-    {#if screen.document}
+    {#if shown}
       <!-- The only HTML injected: rendered and sanitized by the backend
            (ammonia), and the CSP forbids inline scripts (ADR 0009).
            Its typography is in preview.css. -->
@@ -164,7 +228,7 @@
         onauxclick={blockAuxiliaryClick}
       >
         <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-        {@html screen.document.html}
+        {@html shown.html}
       </article>
     {:else}
       <p class="empty">Open a Markdown file to read it.</p>

@@ -18,9 +18,12 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * real gateway code runs and only the backend is fake. The open dialog is
  * scripted: the next `open_document` picks the file set by `choose`. The
  * recent files follow the backend rules of ADR 0008: newest first, and a
- * missing file leaves the list when it is reopened. Links follow ADR 0010:
- * `http(s)` and `mailto` go to a recorded browser, a Markdown file next to
- * the displayed one replaces it, anything else is ignored. The theme
+ * missing file leaves the list when it is reopened. Every open follows
+ * ADR 0012: a file gets a tab with a new id, or the id of its tab when it
+ * is already open, and `show_document` displays a tab. Links follow
+ * ADR 0010 and ADR 0012: `http(s)` and `mailto` go to a recorded browser,
+ * a Markdown file next to the document the link was clicked in opens in a
+ * tab, anything else is ignored. The theme
  * follows ADR 0011: System until one is chosen, kept across page reloads
  * (a restart of MdFlip), any other value refused.
  */
@@ -29,8 +32,12 @@ export class MockBackend {
   private choice: string | null = null;
   /** File names, newest first. */
   private recent: string[] = [];
-  /** The file name displayed, if any. */
-  private current: string | null = null;
+  /** The open documents: tab id and file name, in the order opened. */
+  private readonly tabs: { id: number; name: string }[] = [];
+  /** The documents as their tabs opened them, by file name. */
+  private readonly opened = new Map<string, { content: string; html: string }>();
+  /** The id of the tab displayed, if any. */
+  displayed: number | null = null;
   /** The theme kept in the settings. */
   theme = "system";
   /** Every link the UI asked the backend to follow, in order. */
@@ -72,8 +79,12 @@ export class MockBackend {
         return { ok: this.recent.map(pathOf) };
       case "open_recent_file":
         return this.openRecentFile((args as { path?: unknown }).path);
-      case "follow_link":
-        return this.followLink((args as { href?: unknown }).href);
+      case "follow_link": {
+        const { id, href } = args as { id?: unknown; href?: unknown };
+        return this.followLink(id, href);
+      }
+      case "show_document":
+        return this.showDocument((args as { id?: unknown }).id);
       case "get_theme":
         return { ok: this.theme };
       case "set_theme":
@@ -103,9 +114,42 @@ export class MockBackend {
       }
       return { err: { kind: file.error, fileName: name, path } };
     }
+    return { ok: this.show(name, file) };
+  }
+
+  /**
+   * Opens `name` in a tab, or displays its tab when it is already open,
+   * records it in the recent files, and gives the open payload. A file
+   * already open keeps the document of its tab.
+   */
+  private show(name: string, file: { content: string; html: string }): unknown {
+    let tab = this.tabs.find((known) => known.name === name);
+    if (tab === undefined) {
+      tab = { id: this.tabs.length + 1, name };
+      this.tabs.push(tab);
+      this.opened.set(name, file);
+    }
+    const shown = this.opened.get(name) ?? file;
     this.addRecent(name);
-    this.current = name;
-    return { ok: { path, fileName: name, content: file.content, html: file.html } };
+    this.displayed = tab.id;
+    return { id: tab.id, path: pathOf(name), fileName: name, ...shown };
+  }
+
+  /** The file names of the open tabs, in order. */
+  tabNames(): string[] {
+    return this.tabs.map((tab) => tab.name);
+  }
+
+  /** The file name of the tab displayed, as the window title shows it. */
+  displayedName(): string | null {
+    return this.tabs.find((tab) => tab.id === this.displayed)?.name ?? null;
+  }
+
+  private showDocument(id: unknown): Reply {
+    if (this.tabs.some((tab) => tab.id === id)) {
+      this.displayed = id as number;
+    }
+    return { ok: null };
   }
 
   addFile(name: string, file: MockFile): void {
@@ -132,15 +176,15 @@ export class MockBackend {
     if ("error" in file) {
       return { err: { kind: file.error, fileName: name } };
     }
-    this.addRecent(name);
-    this.current = name;
-    return {
-      ok: { path: pathOf(name), fileName: name, content: file.content, html: file.html },
-    };
+    return { ok: this.show(name, file) };
   }
 
-  /** All files sit in one folder, so a relative link is a file name. */
-  private followLink(href: unknown): Reply {
+  /**
+   * All files sit in one folder, so a relative link is a file name. It is
+   * followed from the tab `id`; a relative link of an unknown tab is
+   * ignored.
+   */
+  private followLink(id: unknown, href: unknown): Reply {
     const ignored = { ok: { kind: "ignored" } };
     if (typeof href !== "string") {
       return ignored;
@@ -150,16 +194,14 @@ export class MockBackend {
       this.browser.push(href);
       return { ok: { kind: "external" } };
     }
-    if (this.current === null || !/^[^#?/\\:]+\.(md|markdown)$/i.test(href)) {
+    const source = this.tabs.some((tab) => tab.id === id);
+    if (!source || !/^[^#?/\\:]+\.(md|markdown)$/i.test(href)) {
       return ignored;
     }
     const file = this.files.get(href) ?? { error: "NotFound" };
     if ("error" in file) {
       return { err: { kind: file.error, fileName: href, path: pathOf(href) } };
     }
-    this.addRecent(href);
-    this.current = href;
-    const document = { path: pathOf(href), fileName: href, content: file.content, html: file.html };
-    return { ok: { kind: "document", document } };
+    return { ok: { kind: "document", document: this.show(href, file) } };
   }
 }

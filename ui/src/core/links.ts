@@ -1,7 +1,7 @@
 /**
  * Links in the preview: which ones the view handles itself (anchors), and
  * the screen after the backend followed one. Payloads follow the
- * `follow_link` IPC contract (ADR 0010).
+ * `follow_link` IPC contract (ADR 0010, ADR 0012).
  */
 import {
   afterOpen,
@@ -65,12 +65,15 @@ function isOpenedDocument(value: unknown): value is OpenedDocument {
     return false;
   }
   const fields = value as Record<string, unknown>;
-  return ["path", "fileName", "content", "html"].every((key) => typeof fields[key] === "string");
+  return (
+    Number.isInteger(fields.id) &&
+    ["path", "fileName", "content", "html"].every((key) => typeof fields[key] === "string")
+  );
 }
 
 /**
- * The screen after following a link. A linked document replaces the
- * displayed one; a missing one says it was not found; a URL handed to the
+ * The screen after following a link. A linked document opens in a new tab,
+ * or its tab is displayed when it is already open; a missing one says it was not found; a URL handed to the
  * browser or an ignored link changes nothing.
  */
 export function afterFollow(screen: Screen, result: FollowResult): Screen {
@@ -81,7 +84,7 @@ export function afterFollow(screen: Screen, result: FollowResult): Screen {
     case "opened":
       return afterOpen(screen, result);
     case "failed":
-      return { document: screen.document, error: linkErrorMessage(result.error) };
+      return { ...screen, error: linkErrorMessage(result.error) };
   }
 }
 

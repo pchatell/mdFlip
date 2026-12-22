@@ -6,7 +6,7 @@
 import { expect } from "@playwright/test";
 import { openFile } from "../support/view-header";
 import { Given, Then, When } from "./fixtures";
-import { preview, sampleFile } from "./preview";
+import { preview, sampleFileFor } from "./preview";
 
 // A readable document is displayed first, so that the scenario can check it
 // stays on screen after the failure.
@@ -27,10 +27,11 @@ Given(
 );
 
 // Without an earlier step, the window is not loaded yet and the file is a
-// sample Markdown document.
+// sample Markdown document titled after its name. A window already loaded
+// keeps its open documents (issue #91).
 When("I open {string}", async ({ page, backend }, name: string) => {
   if (!backend.hasFile(name)) {
-    backend.addFile(name, sampleFile);
+    backend.addFile(name, sampleFileFor(name));
   }
   if (page.url() === "about:blank") {
     await page.goto("/");

@@ -36,7 +36,7 @@ export function toRecentFiles(value: unknown): RecentFile[] {
  */
 export function afterRecentOpen(screen: Screen, result: OpenResult): Screen {
   if (result.status === "failed" && result.error.kind === "NotFound") {
-    return { document: screen.document, error: notFoundMessage(result.error.fileName) };
+    return { ...screen, error: notFoundMessage(result.error.fileName) };
   }
   return afterOpen(screen, result);
 }
