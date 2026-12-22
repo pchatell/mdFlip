@@ -1,17 +1,17 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
-//! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009) and
-//! #78 (ADR 0010).
+//! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
+//! #78 (ADR 0010) and #90 (ADR 0011).
 //! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
 use crate::opener::OpenerPlugin;
 use mdflip_application::{
-    ChosenDocument, ExternalOpener, FollowLink, FollowedLink, ListRecentFiles, OpenDocument, OpenFailure,
-    OpenRecentFile, RecentOpenFailure, RecordRecentFile, RenderPreview, RenderedHtml, Session, SettingsError,
-    SettingsStore,
+    ChooseTheme, ChosenDocument, ExternalOpener, FollowLink, FollowedLink, GetTheme, ListRecentFiles,
+    OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure, RecordRecentFile, RenderPreview,
+    RenderedHtml, Session, SettingsError, SettingsStore,
 };
-use mdflip_domain::{Document, DocumentError, Settings};
+use mdflip_domain::{Document, DocumentError, Settings, ThemeChoice};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
 use serde::Serialize;
 use std::path::Path;
@@ -272,6 +272,39 @@ pub async fn follow_link(
     })
 }
 
+/// `get_theme()`: the theme the reader chose, `"light"`, `"dark"` or
+/// `"system"` (the default, also for a file written before #34).
+// Tauri hands `State` over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn get_theme(settings: State<'_, SettingsState>) -> &'static str {
+    theme(&**settings.lock())
+}
+
+/// `set_theme(choice)`: keeps the theme the reader chose, `"light"`,
+/// `"dark"` or `"system"`, with the recent files unchanged. Any other value
+/// is refused and saves nothing; a failed save is an error too. Both errors
+/// are a sentence for the log.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn set_theme(settings: State<'_, SettingsState>, choice: String) -> Result<(), String> {
+    choose_theme(&**settings.lock(), &choice).map_err(|error| {
+        eprintln!("MdFlip: {error}");
+        error
+    })
+}
+
+fn theme(store: &(impl SettingsStore + ?Sized)) -> &'static str {
+    GetTheme::new(store).execute().as_str()
+}
+
+fn choose_theme(store: &(impl SettingsStore + ?Sized), choice: &str) -> Result<(), String> {
+    let choice: ThemeChoice = choice.parse().map_err(|error| format!("{error}"))?;
+    ChooseTheme::new(store)
+        .execute(choice)
+        .map_err(|error| error.to_string())
+}
+
 fn follow(
     opener: &(impl ExternalOpener + ?Sized),
     current: Option<&Path>,
@@ -488,11 +521,41 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_theme_is_read_back_and_keeps_the_recent_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        assert_eq!(theme(&store), "system");
+        record(&store, &dir.path().join("a.md"));
+        for choice in ["dark", "light", "system"] {
+            choose_theme(&store, choice).unwrap();
+            assert_eq!(theme(&JsonSettingsStore::new(store.path())), choice);
+        }
+        assert_eq!(recent_paths(&store).len(), 1);
+    }
+
+    #[test]
+    fn an_unknown_theme_is_refused_and_saves_nothing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        choose_theme(&store, "dark").unwrap();
+        assert_eq!(
+            choose_theme(&store, "sepia"),
+            Err("unknown theme \"sepia\"".to_owned())
+        );
+        assert_eq!(theme(&store), "dark");
+    }
+
+    #[test]
     fn without_a_config_folder_nothing_is_remembered() {
         let store = NoSettingsFolder("no home".into());
         record(&store, &PathBuf::from("a.md"));
         assert!(recent_paths(&store).is_empty());
         let error = store.save(&Settings::default()).unwrap_err();
         assert_eq!(error.0, "no config folder: no home");
+        assert_eq!(
+            choose_theme(&store, "dark"),
+            Err("cannot save the settings: no config folder: no home".to_owned())
+        );
+        assert_eq!(theme(&store), "system");
     }
 }

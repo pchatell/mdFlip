@@ -1,9 +1,9 @@
-//! [`SettingsStore`] over one versioned JSON file (ADR 0008):
-//! `{ "version": 1, "recent_files": ["/abs/b.md", "/abs/a.md"] }`.
+//! [`SettingsStore`] over one versioned JSON file (ADR 0008, ADR 0011):
+//! `{ "version": 1, "recent_files": ["/abs/b.md", "/abs/a.md"], "theme": "dark" }`.
 
 use mdflip_application::{SettingsError, SettingsStore};
-use mdflip_domain::{RecentFiles, Settings};
-use serde::{Deserialize, Serialize};
+use mdflip_domain::{RecentFiles, Settings, ThemeChoice};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,10 @@ const VERSION: u32 = 1;
 struct SettingsFile {
     version: u32,
     recent_files: Vec<PathBuf>,
+    /// `"light"`, `"dark"` or `"system"`. Added by #34 without a version
+    /// bump: a missing field or any other value reads as `"system"`.
+    #[serde(deserialize_with = "theme_or_default")]
+    theme: String,
 }
 
 impl Default for SettingsFile {
@@ -25,8 +29,21 @@ impl Default for SettingsFile {
         Self {
             version: VERSION,
             recent_files: Vec::new(),
+            theme: ThemeChoice::default().as_str().to_owned(),
         }
     }
+}
+
+/// Reads the theme field without ever failing the whole file: a value that
+/// is not a string (a number, `null`) gives the default, so the recent
+/// files are still loaded.
+fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .map_or(ThemeChoice::default(), ThemeChoice::from_name_or_default)
+        .as_str()
+        .to_owned())
 }
 
 /// Keeps the settings in one JSON file. The app uses `settings.json` in
@@ -64,6 +81,7 @@ impl SettingsStore for JsonSettingsStore {
             .unwrap_or_default();
         Settings {
             recent_files: RecentFiles::from_newest_first(file.recent_files),
+            theme: ThemeChoice::from_name_or_default(&file.theme),
         }
     }
 
@@ -73,6 +91,7 @@ impl SettingsStore for JsonSettingsStore {
         let file = SettingsFile {
             version: VERSION,
             recent_files: settings.recent_files.iter().map(Path::to_path_buf).collect(),
+            theme: settings.theme.as_str().to_owned(),
         };
         let fail = |error: &dyn std::fmt::Display| SettingsError(format!("{}: {error}", self.path.display()));
         let json = serde_json::to_vec_pretty(&file).map_err(|error| fail(&error))?;
@@ -97,7 +116,13 @@ mod tests {
     fn recent(paths: &[&str]) -> Settings {
         Settings {
             recent_files: RecentFiles::from_newest_first(paths.iter().map(PathBuf::from)),
+            ..Settings::default()
         }
+    }
+
+    fn write(store: &JsonSettingsStore, text: &str) {
+        fs::create_dir_all(store.path().parent().unwrap()).unwrap();
+        fs::write(store.path(), text).unwrap();
     }
 
     fn store(dir: &TempDir) -> JsonSettingsStore {
@@ -128,7 +153,7 @@ mod tests {
         let value: Value = serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
         assert_eq!(
             value,
-            json!({ "version": 1, "recent_files": ["/docs/b.md", "/docs/a.md"] })
+            json!({ "version": 1, "recent_files": ["/docs/b.md", "/docs/a.md"], "theme": "system" })
         );
     }
 
@@ -140,8 +165,50 @@ mod tests {
         fs::write(store.path(), r#"{ "version": 1 }"#).unwrap();
         assert_eq!(store.load(), Settings::default());
 
-        fs::write(store.path(), r#"{ "theme": "dark", "recent_files": ["/a.md"] }"#).unwrap();
+        fs::write(store.path(), r#"{ "colour": "red", "recent_files": ["/a.md"] }"#).unwrap();
         assert_eq!(store.load(), recent(&["/a.md"]));
+    }
+
+    #[test]
+    fn a_chosen_theme_loads_back_with_the_recent_files() {
+        let dir = TempDir::new().unwrap();
+        let store = store(&dir);
+        for theme in ThemeChoice::ALL {
+            let settings = Settings {
+                theme,
+                ..recent(&["/docs/a.md"])
+            };
+            store.save(&settings).unwrap();
+            assert_eq!(JsonSettingsStore::new(store.path()).load(), settings);
+            let value: Value = serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+            assert_eq!(value["theme"], theme.as_str());
+            assert_eq!(value["version"], 1);
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_theme_follows_the_system() {
+        let dir = TempDir::new().unwrap();
+        let store = store(&dir);
+        write(&store, r#"{ "version": 1, "recent_files": ["/a.md"] }"#);
+        let settings = store.load();
+        assert_eq!(settings.theme, ThemeChoice::System);
+        assert_eq!(settings, recent(&["/a.md"]));
+    }
+
+    #[test]
+    fn an_unknown_theme_follows_the_system_and_keeps_the_recent_files() {
+        let dir = TempDir::new().unwrap();
+        let store = store(&dir);
+        for theme in [r#""sepia""#, r#""Dark""#, "3", "null", r#"["dark"]"#] {
+            write(
+                &store,
+                &format!(r#"{{ "recent_files": ["/a.md"], "theme": {theme} }}"#),
+            );
+            assert_eq!(store.load(), recent(&["/a.md"]), "theme {theme}");
+        }
+        write(&store, r#"{ "theme": "light" }"#);
+        assert_eq!(store.load().theme, ThemeChoice::Light);
     }
 
     #[test]

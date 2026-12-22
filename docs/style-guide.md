@@ -212,7 +212,9 @@ Icons are Lucide, inline SVG, `stroke="currentColor"`, `stroke-width: 1.75`, no 
 | Separator | 1 px `--color-border`, `margin: 0.25rem 0` |
 | Keyboard | arrows move, Enter chooses, Escape or Tab closes and returns focus to the button |
 
-Items, in this order, each shown once its story is delivered: `New` (Ctrl+N), `Open…` (Ctrl+O), `Recent files` (opens a submenu of up to 10 file names, newest first), separator, `Save` (Ctrl+S), `Save as…` (Ctrl+Shift+S).
+Items, in this order, each shown once its story is delivered: `New` (Ctrl+N), `Open…` (Ctrl+O), `Recent files` (opens a submenu of up to 10 file names, newest first), separator, `Save` (Ctrl+S), `Save as…` (Ctrl+Shift+S), separator, `Theme`.
+
+`Theme` (#34) shows the current choice as a hint in `--color-faint` and opens a group of three radio items, `System`, `Light` and `Dark`; the current one carries the Lucide `check` icon in `--color-accent`. Right opens the group and Left closes it, like Recent files. Choosing applies the theme at once and closes the menu.
 
 ### Empty state
 
@@ -264,7 +266,7 @@ Only colour and background transitions, `120ms ease-out`. No animated layout. `p
 
 ### Dark theme
 
-Delivered by story #33 ("Follow the system light or dark theme"), used by #34 and #26. The dark theme only swaps values: `theme.css` sets them under `@media (prefers-color-scheme: dark)`, so MdFlip follows the system appearance at launch and while it runs, without a reload. `:root` declares `color-scheme: light dark` so native parts (scrollbars, form controls) follow too. The manual choice (#34) adds its `[data-theme]` selectors to the same block. The code colours are in [Code highlighting](#code-highlighting) and the callout colours in [Callouts](#callouts).
+Delivered by story #33 ("Follow the system light or dark theme"), used by #34 and #26. The dark theme only swaps values: `theme.css` sets them under `@media (prefers-color-scheme: dark)`, so MdFlip follows the system appearance at launch and while it runs, without a reload. `:root` declares `color-scheme: light dark` so native parts (scrollbars, form controls) follow too. The manual choice (#34) sets `data-theme="light"` or `"dark"` on the root element: the media block applies only when Light is not chosen, a `:root[data-theme="dark"]` block repeats the same values, and each choice also sets `color-scheme`. System removes the attribute. The choice is kept in the settings and applied at the next launch. The code colours are in [Code highlighting](#code-highlighting) and the callout colours in [Callouts](#callouts).
 
 On Linux, WebKitGTK reports the GTK theme preference (`gtk-application-prefer-dark-theme`, set by the desktop's dark style), which most desktops keep in step with their appearance setting.
 
@@ -361,6 +363,6 @@ Story #32's scenarios assert on computed styles in the `@ui` runner (Chromium an
 | Careful typography: tables | collapsed 1 px borders in `--color-border`, header weight 600 on `--color-surface` |
 | Resizing the window | at 500 px wide, `document.documentElement.scrollWidth` is not greater than its `clientWidth` |
 
-Story #33's scenarios emulate the system appearance with `prefers-color-scheme` and assert the body's computed background and text colours: `rgb(255, 255, 255)` and `rgb(31, 35, 40)` in the light theme, `rgb(28, 29, 33)` and `rgb(227, 228, 232)` in the dark theme. The change scenario switches the emulated appearance without reloading the page.
+Story #33's scenarios emulate the system appearance with `prefers-color-scheme` and assert the body's computed background and text colours: `rgb(255, 255, 255)` and `rgb(31, 35, 40)` in the light theme, `rgb(28, 29, 33)` and `rgb(227, 228, 232)` in the dark theme. The change scenario switches the emulated appearance without reloading the page. Story #34's scenarios choose the theme in the More options menu: a chosen Light or Dark theme must hold under both emulated appearances, System must follow both, the menu marks the choice, and a restart is a page reload with the mocked backend keeping the setting.
 
 A token change updates this guide in the same pull request.
