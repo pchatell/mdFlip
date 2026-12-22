@@ -47,7 +47,9 @@ fn run() -> tauri::Result<()> {
             commands::open_document,
             commands::list_recent_files,
             commands::open_recent_file,
-            commands::follow_link
+            commands::follow_link,
+            commands::get_theme,
+            commands::set_theme
         ])
         .run(tauri::generate_context!())
 }

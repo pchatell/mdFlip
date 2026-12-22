@@ -1,6 +1,7 @@
 /* Design tokens shared by every view: the light theme of docs/style-guide.md
    (section "Tokens"), and the dark theme that only swaps colour values
-   (section "Dark theme"). The system appearance picks one (story #33). */
+   (section "Dark theme"). The system appearance picks one (story #33),
+   unless the reader chose one: then `data-theme` is set on the root (#34). */
 :root {
   /* Native parts (scrollbars, form controls) follow the theme in use. */
   color-scheme: light dark;
@@ -48,10 +49,12 @@
   --transition-colour: color 120ms ease-out, background-color 120ms ease-out;
 }
 
-/* Dark theme: the webview reports the system appearance and updates this
-   query live when it changes. The manual choice (#34) adds its selectors here. */
+/* Dark theme, kept in two blocks with the same values: under the system
+   appearance (#33), which the webview reports and updates live, unless the
+   reader chose Light; and when the reader chose Dark (#34). The @ui step
+   "MdFlip uses the dark theme" checks that both blocks stay identical. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --color-background: #1c1d21;
     --color-text: #e3e4e8;
     --color-muted: #9a9ca5;
@@ -80,6 +83,45 @@
     --callout-warning: #e3b341;
     --callout-danger: #f2867b;
   }
+}
+
+:root[data-theme="dark"] {
+  --color-background: #1c1d21;
+  --color-text: #e3e4e8;
+  --color-muted: #9a9ca5;
+  --color-faint: #8a8d97;
+  --color-accent: #7aa7f0;
+  --color-border: #33353b;
+  --color-quote-border: #3d4047;
+  --color-surface: #25262b;
+  --color-code-background: #2c2e33;
+  --color-row-alt: #212226;
+  --color-highlight: #5c4d14;
+  --color-selection: #2d4a77;
+  --color-error: #f2867b;
+  --color-error-background: #3a1f1d;
+
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-function: #d2a8ff;
+  --code-constant: #79c0ff;
+  --code-comment: #8b949e;
+  --code-tag: #7ee787;
+
+  --callout-note: #7aa7f0;
+  --callout-tip: #56d364;
+  --callout-important: #d2a8ff;
+  --callout-warning: #e3b341;
+  --callout-danger: #f2867b;
+}
+
+/* A fixed choice (#34) also sets the native parts. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 html,

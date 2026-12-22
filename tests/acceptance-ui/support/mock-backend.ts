@@ -20,7 +20,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * recent files follow the backend rules of ADR 0008: newest first, and a
  * missing file leaves the list when it is reopened. Links follow ADR 0010:
  * `http(s)` and `mailto` go to a recorded browser, a Markdown file next to
- * the displayed one replaces it, anything else is ignored.
+ * the displayed one replaces it, anything else is ignored. The theme
+ * follows ADR 0011: System until one is chosen, kept across page reloads
+ * (a restart of MdFlip), any other value refused.
  */
 export class MockBackend {
   private readonly files = new Map<string, MockFile>();
@@ -29,6 +31,8 @@ export class MockBackend {
   private recent: string[] = [];
   /** The file name displayed, if any. */
   private current: string | null = null;
+  /** The theme kept in the settings. */
+  theme = "system";
   /** Every link the UI asked the backend to follow, in order. */
   readonly followed: string[] = [];
   /** Every URL handed to the system browser, in order. */
@@ -70,9 +74,21 @@ export class MockBackend {
         return this.openRecentFile((args as { path?: unknown }).path);
       case "follow_link":
         return this.followLink((args as { href?: unknown }).href);
+      case "get_theme":
+        return { ok: this.theme };
+      case "set_theme":
+        return this.setTheme((args as { choice?: unknown }).choice);
       default:
         return { err: `unknown command ${command}` };
     }
+  }
+
+  private setTheme(choice: unknown): Reply {
+    if (choice !== "light" && choice !== "dark" && choice !== "system") {
+      return { err: `unknown theme "${String(choice)}"` };
+    }
+    this.theme = choice;
+    return { ok: null };
   }
 
   private openRecentFile(path: unknown): Reply {

@@ -3,7 +3,6 @@ packages:
   - tests/acceptance-ui
   - tests/e2e
 
-# cheerio (through webdriverio, e2e tests only) still asks for parse5 7, which has a
-# denial of service (GHSA-wp8c-jm64-5g84) fixed in 8.1.1. Remove once cheerio moves to 8.
 overrides:
-  parse5@7: ^8.1.1
+  # GHSA-wp8c-jm64-5g84: parse5 <8.1.1 (webdriverio > cheerio, e2e only) has no patched 7.x.
+  parse5: ^8.1.1
