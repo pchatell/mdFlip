@@ -66,18 +66,18 @@ impl OpenDocuments {
 
     /// Opens `document`, whose file has the canonical path `key`, and
     /// displays it. A file already open is not opened twice: its tab is
-    /// displayed instead.
-    pub fn open(&mut self, key: PathBuf, document: Document) -> Opened {
-        let opened = if let Some(id) = self.find(&key) {
-            Opened::Existing(id)
+    /// displayed instead. Returns what was done and the document displayed.
+    pub fn open(&mut self, key: PathBuf, document: Document) -> (Opened, &Document) {
+        let (opened, index) = if let Some(index) = self.entries.iter().position(|entry| entry.key == key) {
+            (Opened::Existing(self.entries[index].id), index)
         } else {
             self.last_id += 1;
             let id = DocumentId(self.last_id);
             self.entries.push(Entry { id, key, document });
-            Opened::New(id)
+            (Opened::New(id), self.entries.len() - 1)
         };
         self.displayed = Some(opened.id());
-        opened
+        (opened, &self.entries[index].document)
     }
 
     /// Displays the document `id`. Returns it, or `None` when no open
@@ -140,7 +140,7 @@ mod tests {
     use super::*;
 
     fn open(documents: &mut OpenDocuments, path: &str) -> Opened {
-        documents.open(PathBuf::from(path), Document::new(path, path))
+        documents.open(PathBuf::from(path), Document::new(path, path)).0
     }
 
     fn names(documents: &OpenDocuments) -> Vec<String> {
@@ -179,12 +179,13 @@ mod tests {
         let notes = open(&mut documents, "/docs/notes.md").id();
         open(&mut documents, "/docs/todo.md");
 
-        let again = documents.open(
+        let (again, shown) = documents.open(
             PathBuf::from("/docs/notes.md"),
             Document::new("/docs/./notes.md", "read again"),
         );
 
         assert_eq!(again, Opened::Existing(notes));
+        assert_eq!(shown.content(), "/docs/notes.md");
         assert_eq!(documents.len(), 2);
         assert_eq!(documents.displayed_id(), Some(notes));
         assert_eq!(documents.displayed().unwrap().content(), "/docs/notes.md");

@@ -18,6 +18,10 @@ impl FileStore for StdFileStore {
     /// `std::fs::canonicalize`: an absolute path with `.`, `..` and symbolic
     /// links resolved. On Windows it is a verbatim path (`\\?\C:\...`) with
     /// the case of the disk, so it is only compared, never shown.
+    ///
+    /// When it fails (the file was deleted or cannot be reached), the path
+    /// is kept as given: the "open at most once" rule is then best effort,
+    /// and another spelling of that file may get a second tab.
     fn canonical_path(&self, path: &Path) -> PathBuf {
         std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     }

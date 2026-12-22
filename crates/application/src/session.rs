@@ -49,25 +49,22 @@ impl Session {
     /// its file when it is already open.
     pub(crate) fn open(&mut self, chosen: ChosenDocument) -> ShownDocument<'_> {
         let (key, document) = chosen.into_parts();
-        let opened = self.documents.open(key, document);
-        self.shown(opened.id(), matches!(opened, Opened::New(_)))
+        let (opened, document) = self.documents.open(key, document);
+        ShownDocument {
+            id: opened.id(),
+            new_tab: matches!(opened, Opened::New(_)),
+            document,
+        }
     }
 
     /// Displays the open document `id`, or nothing when there is none.
     pub(crate) fn show(&mut self, id: DocumentId) -> Option<ShownDocument<'_>> {
-        self.documents.show(id)?;
-        Some(self.shown(id, false))
-    }
-
-    fn shown(&self, id: DocumentId, new_tab: bool) -> ShownDocument<'_> {
-        ShownDocument {
+        let document = self.documents.show(id)?;
+        Some(ShownDocument {
             id,
-            new_tab,
-            document: self
-                .documents
-                .get(id)
-                .expect("the document was just opened or shown"),
-        }
+            new_tab: false,
+            document,
+        })
     }
 }
 
