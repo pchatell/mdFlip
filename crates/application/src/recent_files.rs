@@ -138,6 +138,7 @@ mod tests {
         fn with_recent(paths: &[&str]) -> Self {
             let settings = Settings {
                 recent_files: RecentFiles::from_newest_first(paths.iter().map(PathBuf::from)),
+                ..Settings::default()
             };
             Self {
                 saved: RefCell::new(settings),

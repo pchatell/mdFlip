@@ -10,6 +10,7 @@ mod ports;
 mod recent_files;
 mod render_preview;
 mod session;
+mod theme;
 
 pub use follow_link::{FollowLink, FollowedLink};
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
@@ -20,3 +21,4 @@ pub use ports::{
 pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use render_preview::RenderPreview;
 pub use session::Session;
+pub use theme::{ChooseTheme, GetTheme};
