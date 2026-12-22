@@ -26,6 +26,8 @@ Readers and writers can open Markdown files from anywhere on their system and sa
 | [1.7](https://github.com/pchatell/mdFlip/issues/15) | Open a file by drag and drop | reader | story | P2 | S |
 | [1.8](https://github.com/pchatell/mdFlip/issues/16) | Reopen a recent file | reader | story | P2 | S |
 | [1.9](https://github.com/pchatell/mdFlip/issues/17) | Reload a file changed by another program | reader | story | P2 | M |
+| [1.10](https://github.com/pchatell/mdFlip/issues/91) | Read several documents in tabs | reader | story | P0 | M |
+| [1.11](https://github.com/pchatell/mdFlip/issues/92) | Close a tab | reader | story | P0 | S |
 
 ## Read in preview mode (`epic:preview`, [#3](https://github.com/pchatell/mdFlip/issues/3))
 
@@ -86,6 +88,6 @@ Users install MdFlip on their system and open their Markdown files with it like 
 
 ## Summary
 
-- 6 epics, 29 items (1 technical task, 28 stories).
-- MVP (P0): 11 items, 7 of size S and 4 of size M: 0.1, 1.1, 1.2, 1.3, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 5.1.
+- 6 epics, 31 items (1 technical task, 30 stories).
+- MVP (P0): 13 items, 8 of size S and 5 of size M: 0.1, 1.1, 1.2, 1.3, 1.10, 1.11, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 5.1.
 - Not in the backlog: CI, commit and PR conventions, review process. Those belong to the development harness.

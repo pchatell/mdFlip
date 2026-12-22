@@ -4,7 +4,7 @@ The visual reference for MdFlip: reading column, typography, colours, spacing an
 
 The spirit is Typora's calm and Obsidian's structure: the document is the interface. One calm column of text, generous white space, quiet colours, and a thin view header that holds the file name, the mode toggle and one menu. Section [Inspiration and licences](#inspiration-and-licences) lists what comes from Obsidian and what may not.
 
-A clickable mockup, [`docs/mockup/index.html`](mockup/index.html), shows these rules at work: preview by default, the mode toggle, the More options menu, the empty state, the unsaved-changes prompt, Mermaid diagrams and both themes. Open it from disk in a browser; it needs no network. It illustrates this guide: where the two differ, this guide wins. Its file dialogs stand in for the native system dialogs.
+A clickable mockup, [`docs/mockup/index.html`](mockup/index.html), shows these rules at work: preview by default, the mode toggle, the More options menu, the empty state, tabs, the unsaved-changes prompt, Mermaid diagrams and both themes. Open it from disk in a browser; it needs no network. It illustrates this guide: where the two differ, this guide wins. Its file dialogs stand in for the native system dialogs.
 
 All sizes are in `rem` against a root of 16 px, so the guide also gives pixel values for tests. Every colour and font value below becomes a CSS custom property in `ui/src/views/theme.css` when story #32 is developed (section [Tokens](#tokens)).
 
@@ -28,6 +28,7 @@ Obsidian is proprietary software: it is free to use, but not open source, and Ob
 | A "No file is open" empty state with direct actions | [Interface](#interface) |
 | Muted line numbers in the editor, faint Markdown markup | [Editor](#editor-edit-mode) |
 | Callouts written `> [!note]`, the same syntax as GitHub alerts | [Callouts](#callouts) |
+| Tabs for open documents | [Tabs](#tabs) |
 | The shortcut set Ctrl+E (toggle mode), Ctrl+O, Ctrl+N, Ctrl+B, Ctrl+I, Ctrl+K | [Interface](#interface), stories #30 and the formatting story |
 
 | Free asset used | Licence | How |
@@ -187,7 +188,7 @@ Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. The diagram uses t
 
 ## Interface
 
-The window has one thin **view header** above the document, like Obsidian's. With a document open it shows exactly three things: the **file name**, the **mode toggle** and the **More options** button. Everything else (open, recent files, and later new, save, save as) lives in the More options menu and in keyboard shortcuts.
+The window has one thin **view header** above the document, like Obsidian's. With one document open it shows exactly three things: the **file name**, the **mode toggle** and the **More options** button. From two open documents on, [tabs](#tabs) take the place of the file name in the same row, so opening a second document never moves the text. Everything else (open, recent files, and later new, save, save as) lives in the More options menu and in keyboard shortcuts.
 
 | Element | Style |
 | --- | --- |
@@ -200,6 +201,24 @@ The window has one thin **view header** above the document, like Obsidian's. Wit
 | Error banner | `0.75rem 1rem` padding, radius `6px`, border 1 px `--color-error`, text `--color-error`, background `--color-error-background` |
 
 Icons are Lucide, inline SVG, `stroke="currentColor"`, `stroke-width: 1.75`, no fill.
+
+### Tabs
+
+Every open document has a tab, in a single window (stories #91 and #92). With one document there is no tab, only the file name.
+
+| Property | Value |
+| --- | --- |
+| Row | in the view header, from the left edge to the header buttons, `0.5rem` from the edge; tabs in the order they were opened, `0.25rem` apart |
+| Tab | height `1.75rem`, width `14rem`, shrinking to `6rem` when the row is full, radius `4px`, no border; below `6rem` each, the row scrolls horizontally without a scrollbar and keeps the displayed tab in view |
+| File name | `0.8125rem`, weight 500, `0.625rem` from the left, cut with an ellipsis; the full path is the tooltip. Two files with the same name add their folder: `notes.md (work)` |
+| Colours | displayed tab: `--color-text` on `--color-surface`; the others: `--color-muted`, no background; hover: as the displayed tab |
+| Close button | `1.25rem` square, right side, Lucide `x` at 12 px, `--color-muted`, label "Close <file name>", tooltip "Close (Ctrl+W)"; visible on the displayed tab and on hover; hover: `--color-text` on `--color-code-background` |
+| Unsaved changes | a `•` in place of the close button, which comes back on hover |
+| Mouse | click shows the document, middle click closes it |
+| Keyboard | Ctrl+Tab next, Ctrl+Shift+Tab previous, both wrap around; Ctrl+W closes the displayed document; Left and Right move between tabs when one has the focus |
+| Accessibility | `tablist` labelled "Open documents", one `tab` per document with `aria-selected`; the tab's label adds "unsaved changes" when there are some |
+
+Each tab keeps its own mode, reading position and unsaved changes. Closing the last document shows the [empty state](#empty-state).
 
 ### More options menu
 

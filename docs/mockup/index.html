@@ -505,6 +505,90 @@
         font-weight: 600;
         border-color: var(--accent);
       }
+      .tabs {
+        display: flex;
+        gap: 0.25rem;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 0.25rem 0.5rem 0.25rem 0;
+      }
+      .tab {
+        flex: 0 1 14rem;
+        min-width: 6rem;
+        height: 1.75rem;
+        display: flex;
+        align-items: center;
+        border-radius: 4px;
+        color: var(--muted);
+        transition:
+          color 120ms ease-out,
+          background 120ms ease-out;
+      }
+      .tab:hover,
+      .tab.on {
+        color: var(--text);
+        background: var(--surface);
+      }
+      .tab .nm {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0 0 0 0.625rem;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .app .tab .nm:focus-visible,
+      .app .tab .x:focus-visible {
+        outline-offset: -2px;
+      }
+      .tab .x {
+        flex: none;
+        width: 1.25rem;
+        height: 1.25rem;
+        margin: 0 0.25rem;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .tab .x svg.i {
+        width: 12px;
+        height: 12px;
+        opacity: 0;
+      }
+      .tab.on .x svg.i,
+      .tab:hover .x svg.i,
+      .tab .x:focus-visible svg.i {
+        opacity: 1;
+      }
+      .tab .x:hover {
+        color: var(--text);
+        background: var(--codebg);
+      }
+      .tab .x .dot {
+        display: none;
+      }
+      .tab.dirty:not(:hover) .x:not(:focus-visible) .dot {
+        display: block;
+      }
+      .tab.dirty:not(:hover) .x:not(:focus-visible) svg.i {
+        display: none;
+      }
       .toast {
         position: absolute;
         left: 50%;
@@ -523,7 +607,9 @@
   <body>
     <div class="hint">
       Clickable mockup of MdFlip. Click inside the window first, then try Ctrl+E, Ctrl+O, Ctrl+N,
-      Ctrl+S. Typing in edit mode marks the file as changed.
+      Ctrl+S. Open a second file to see the tabs. Typing in edit mode marks the file as changed.
+      Your browser may keep Ctrl+N, Ctrl+W and Ctrl+Tab for itself: use the menu and the tabs
+      instead.
     </div>
     <div class="app t-light" id="app" tabindex="0" aria-label="MdFlip window, prototype">
       <div
@@ -575,7 +661,8 @@
           z-index: 3;
         "
       >
-        <span></span>
+        <span id="hpad"></span>
+        <div class="tabs" id="tabs" role="tablist" aria-label="Open documents" hidden></div>
         <span id="hname" style="font-size: 0.8125rem; font-weight: 500; color: var(--muted)"></span>
         <span style="justify-self: end; display: flex; gap: 0.25rem; position: relative">
           <button type="button" class="ib" id="toggle"></button>
@@ -634,6 +721,24 @@
         </span>
       </div>
       <div id="menuScrim" style="position: absolute; inset: 0; z-index: 2" hidden></div>
+      <div
+        id="err"
+        role="alert"
+        style="
+          flex: none;
+          align-self: center;
+          box-sizing: border-box;
+          padding: 0.75rem 1rem;
+          border-radius: 6px;
+          border: 1px solid var(--err);
+          color: var(--err);
+          background: var(--errbg);
+          font-size: 0.9375rem;
+          max-width: min(46rem, calc(100% - 2rem));
+          margin: 0.5rem 0;
+        "
+        hidden
+      ></div>
       <div id="scroll" style="flex: 1; overflow: auto; min-height: 0">
         <div
           id="empty"
@@ -649,21 +754,6 @@
           "
           hidden
         >
-          <div
-            id="err"
-            role="alert"
-            style="
-              padding: 0.75rem 1rem;
-              border-radius: 6px;
-              border: 1px solid var(--err);
-              color: var(--err);
-              background: var(--errbg);
-              font-size: 0.9375rem;
-              max-width: 30rem;
-              margin-bottom: 1rem;
-            "
-            hidden
-          ></div>
           <div style="font-size: 1.125rem; font-weight: 600; color: var(--muted)">
             No file is open
           </div>
@@ -701,7 +791,8 @@
               <p>
                 MdFlip opens every file in <strong>preview</strong>. Press <code>Ctrl+E</code> to
                 edit the source, and again to read. The look follows the
-                <a href="#guide">style guide</a>.
+                <a href="#guide">style guide</a>. A link to another file, such as the
+                <a href="#roadmap" data-recent="roadmap.md">roadmap</a>, opens in a new tab.
               </p>
               <h2>This week</h2>
               <ul>
@@ -1045,7 +1136,7 @@
         notes: [
           "⟦m|# ⟧⟦h|Project notes⟧",
           "",
-          "MdFlip opens every file in ⟦m|**⟧⟦b|preview⟧⟦m|**⟧. Press ⟦m k|`⟧⟦k|Ctrl+E⟧⟦m k|`⟧ to edit the source, and again to read. The look follows the ⟦m|[⟧⟦a|style guide⟧⟦m|](⟧⟦u|docs/style-guide.md⟧⟦m|)⟧.",
+          "MdFlip opens every file in ⟦m|**⟧⟦b|preview⟧⟦m|**⟧. Press ⟦m k|`⟧⟦k|Ctrl+E⟧⟦m k|`⟧ to edit the source, and again to read. The look follows the ⟦m|[⟧⟦a|style guide⟧⟦m|](⟧⟦u|docs/style-guide.md⟧⟦m|)⟧. A link to another file, such as the ⟦m|[⟧⟦a|roadmap⟧⟦m|](⟧⟦u|roadmap.md⟧⟦m|)⟧, opens in a new tab.",
           "",
           "⟦m|## ⟧⟦h|This week⟧",
           "",
@@ -1122,6 +1213,8 @@
           '<svg class="i" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
         var BOOK =
           '<svg class="i" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+        var CROSS =
+          '<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
         var CHECK = '<svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
         var FILES = { "notes.md": "notes", "roadmap.md": "roadmap" };
         var $ = function (id) {
@@ -1143,7 +1236,82 @@
           error: "",
           recent: ["notes.md", "roadmap.md", "meeting-2026-12-18.md"],
           hinted: false,
+          tabs: [{ id: 1, file: "notes.md", dirty: false }],
+          active: 0,
+          nextId: 2,
         };
+        // The displayed document lives in S; the other tabs wait in S.tabs.
+        function stash() {
+          if (S.screen !== "doc") return;
+          var t = S.tabs[S.active];
+          t.file = S.file;
+          t.doc = S.doc;
+          t.mode = S.mode;
+          t.dirty = S.dirty;
+          t.cur = S.cur;
+          t.scroll = $("scroll").scrollTop;
+        }
+        function load(i) {
+          var t = S.tabs[i];
+          set({
+            screen: "doc",
+            active: i,
+            file: t.file,
+            doc: t.doc,
+            mode: t.mode,
+            dirty: t.dirty,
+            cur: t.cur,
+            dialog: null,
+            menu: false,
+            sub: null,
+            error: "",
+          });
+          $("scroll").scrollTop = t.scroll || 0;
+          var el = $("tabs").children[i];
+          if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        function showTab(i) {
+          stash();
+          load(i);
+        }
+        function addTab(t) {
+          stash();
+          t.id = S.nextId++;
+          t.dirty = false;
+          t.cur = 0;
+          S.tabs.push(t);
+          load(S.tabs.length - 1);
+        }
+        function closeTab(i) {
+          if (S.screen !== "doc") return;
+          stash();
+          if (S.tabs[i].dirty) {
+            load(i);
+            set({ dialog: "unsaved", pending: { type: "closeTab" } });
+            return;
+          }
+          removeTab(i);
+        }
+        function removeTab(i) {
+          var shown = S.active;
+          S.tabs.splice(i, 1);
+          if (!S.tabs.length) set({ screen: "empty", dirty: false, dialog: null, error: "" });
+          else if (i < shown) load(shown - 1);
+          else load(Math.min(shown, S.tabs.length - 1));
+        }
+        function closeWindow(kept) {
+          stash();
+          for (var i = 0; i < S.tabs.length; i++) {
+            if (S.tabs[i].dirty && kept.indexOf(S.tabs[i].id) < 0) {
+              load(i);
+              set({ dialog: "unsaved", pending: { type: "close", kept: kept } });
+              return;
+            }
+          }
+          S.tabs = [];
+          set({ screen: "empty", dirty: false, dialog: null, error: "" });
+          say("In the app, the window closes here. The mockup shows the empty state instead.");
+        }
         var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
         var tt;
         function esc(t) {
@@ -1160,6 +1328,8 @@
         function set(p) {
           for (var k in p) S[k] = p[k];
           render();
+          // A click may hide the control that had the focus: keep the shortcuts working.
+          if (document.activeElement === document.body) app.focus({ preventScroll: true });
         }
         function say(msg) {
           clearTimeout(tt);
@@ -1169,65 +1339,40 @@
             $("toast").hidden = true;
           }, 3200);
         }
-        function guard(a) {
-          if (S.dirty) set({ dialog: "unsaved", pending: a, menu: false, sub: null });
-          else run(a);
-        }
         function run(a) {
           if (!a) return;
-          if (a.type === "open") doOpen(a.name);
-          if (a.type === "new")
-            set({
-              screen: "doc",
-              file: "Untitled",
-              doc: "untitled",
-              mode: "edit",
-              dirty: false,
-              cur: 0,
-              error: "",
-              dialog: null,
-              menu: false,
-              sub: null,
-            });
-          if (a.type === "close") {
-            set({ screen: "empty", dirty: false, dialog: null, error: "" });
-            say("In the app, the window closes here. The mockup shows the empty state instead.");
+          if (a.type === "closeTab") {
+            stash();
+            removeTab(S.active);
           }
+          if (a.type === "close") closeWindow(a.kept);
+        }
+        function newDoc() {
+          addTab({ file: "Untitled", doc: "untitled", mode: "edit" });
         }
         function doOpen(name) {
+          stash();
+          for (var i = 0; i < S.tabs.length; i++) {
+            if (S.tabs[i].file === name) {
+              load(i);
+              return;
+            }
+          }
+          var others = S.recent.filter(function (r) {
+            return r !== name;
+          });
           if (!FILES[name]) {
             set({
-              screen: "empty",
               dialog: null,
               menu: false,
               sub: null,
               error: '"' + name + '" can no longer be found. It was removed from the recent files.',
-              recent: S.recent.filter(function (r) {
-                return r !== name;
-              }),
+              recent: others,
             });
             return;
           }
-          set({
-            screen: "doc",
-            file: name,
-            doc: FILES[name],
-            mode: "preview",
-            dirty: false,
-            cur: 0,
-            dialog: null,
-            menu: false,
-            sub: null,
-            error: "",
-            recent: [name]
-              .concat(
-                S.recent.filter(function (r) {
-                  return r !== name;
-                }),
-              )
-              .slice(0, 10),
-          });
-          $("scroll").scrollTop = 0;
+          S.recent = [name].concat(others).slice(0, 10);
+          addTab({ file: name, doc: FILES[name], mode: "preview" });
         }
         function toggleMode() {
           if (S.screen !== "doc") return;
@@ -1276,8 +1421,7 @@
         }
         var acts = {
           new: function () {
-            set({ menu: false, sub: null });
-            guard({ type: "new" });
+            newDoc();
           },
           open: function () {
             set({ dialog: "open", menu: false, sub: null });
@@ -1291,7 +1435,11 @@
           },
           discard: function () {
             var p = S.pending;
-            set({ dirty: false, dialog: null, pending: null });
+            // Closing the window: the changes stay until every document has its answer.
+            if (p && p.type === "close")
+              p = { type: "close", kept: p.kept.concat(S.tabs[S.active].id) };
+            else S.dirty = false;
+            set({ dialog: null, pending: null });
             run(p);
           },
           unsavedSave: function () {
@@ -1315,13 +1463,14 @@
           var f = e.target.closest("[data-file]");
           if (f) {
             set({ dialog: null });
-            guard({ type: "open", name: f.dataset.file });
+            doOpen(f.dataset.file);
             return;
           }
           var r = e.target.closest("[data-recent]");
           if (r) {
             set({ menu: false, sub: null });
-            guard({ type: "open", name: r.dataset.recent });
+            e.preventDefault();
+            doOpen(r.dataset.recent);
             return;
           }
           var t = e.target.closest("[data-theme]");
@@ -1348,7 +1497,24 @@
           set({ sub: S.sub === "theme" ? null : "theme" });
         });
         $("close").addEventListener("click", function () {
-          guard({ type: "close" });
+          closeWindow([]);
+        });
+        $("tabs").addEventListener("click", function (e) {
+          var el = e.target.closest(".tab");
+          if (!el) return;
+          if (e.target.closest(".x")) closeTab(+el.dataset.i);
+          else if (+el.dataset.i !== S.active) showTab(+el.dataset.i);
+        });
+        $("tabs").addEventListener("auxclick", function (e) {
+          var el = e.target.closest(".tab");
+          if (el && e.button === 1) closeTab(+el.dataset.i);
+        });
+        $("tabs").addEventListener("keydown", function (e) {
+          var step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          showTab((S.active + step + S.tabs.length) % S.tabs.length);
+          $("tabs").children[S.active].querySelector(".nm").focus();
         });
         $("scroll").addEventListener("scroll", function () {
           $("header").style.borderBottomColor =
@@ -1372,7 +1538,10 @@
             else if (k === "s" && e.shiftKey) saveAs();
             else if (k === "s") save();
             else if (k === "o") set({ dialog: "open", menu: false, sub: null });
-            else if (k === "n") guard({ type: "new" });
+            else if (k === "n") newDoc();
+            else if (k === "w") closeTab(S.active);
+            else if (k === "tab" && S.tabs.length > 1)
+              showTab((S.active + (e.shiftKey ? S.tabs.length - 1 : 1)) % S.tabs.length);
             else if (
               (k === "b" || k === "i" || k === "k") &&
               S.mode === "edit" &&
@@ -1414,6 +1583,40 @@
           $("wtitle").textContent = isDoc ? nm + " — MdFlip" : "MdFlip";
           document.title = (isDoc ? nm + " — " : "") + "MdFlip interactive mockup";
           $("hname").textContent = isDoc ? nm : "";
+          var many = isDoc && S.tabs.length > 1;
+          $("hpad").hidden = many;
+          $("hname").hidden = many;
+          $("tabs").hidden = !many;
+          $("header").style.gridTemplateColumns = many ? "minmax(0, 1fr) auto" : "1fr auto 1fr";
+          $("tabs").innerHTML = S.tabs
+            .map(function (t, i) {
+              var on = i === S.active,
+                file = esc(on ? S.file : t.file),
+                dirty = on ? S.dirty : t.dirty;
+              return (
+                '<div role="presentation" class="tab' +
+                (on ? " on" : "") +
+                (dirty ? " dirty" : "") +
+                '" data-i="' +
+                i +
+                '"><button type="button" role="tab" class="nm" aria-selected="' +
+                on +
+                '" tabindex="' +
+                (on ? 0 : -1) +
+                '" title="' +
+                file +
+                '"' +
+                (dirty ? ' aria-label="' + file + ', unsaved changes"' : "") +
+                ">" +
+                file +
+                '</button><button type="button" class="x" tabindex="-1" aria-label="Close ' +
+                file +
+                '" title="Close (Ctrl+W)"><span class="dot">•</span>' +
+                CROSS +
+                "</button></div>"
+              );
+            })
+            .join("");
           $("toggle").hidden = !isDoc;
           var lbl = isEdit ? "Read (Ctrl+E)" : "Edit (Ctrl+E)";
           $("toggle").innerHTML = isEdit ? BOOK : PEN;
