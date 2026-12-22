@@ -3,6 +3,7 @@
 use acceptance_core::{RecordingOpener, ScriptedPicker};
 use cucumber::World;
 use mdflip_application::Session;
+use mdflip_domain::DocumentId;
 use std::path::PathBuf;
 use tempfile::TempDir;
 use xtask::acceptance::Gate;
@@ -61,7 +62,8 @@ pub struct FilesState {
     pub recent: Option<Vec<String>>,
 }
 
-/// State of the `preview` epic scenarios (issues #18 and #22).
+/// State of the `preview` epic scenarios (issues #18 and #22), and of
+/// following a link to a new tab (issue #91).
 #[derive(Debug, Default)]
 pub struct PreviewState {
     /// Result of the last open: the HTML shown, or the failure message.
@@ -72,6 +74,8 @@ pub struct PreviewState {
     pub clicked: Option<String>,
     /// Result of the last link followed: `Err` the failure message.
     pub followed: Option<Result<(), String>>,
+    /// The tab the last link was clicked in, and how many tabs were open.
+    pub source: Option<(DocumentId, usize)>,
 }
 
 impl AcceptanceWorld {

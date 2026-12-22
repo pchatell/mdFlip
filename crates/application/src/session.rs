@@ -1,11 +1,13 @@
-//! The state of the window: the document currently displayed.
+//! The state of the window: the documents open in tabs and the one
+//! displayed (ADR 0012).
 
-use mdflip_domain::{Document, window_title};
+use crate::{ChosenDocument, ShownDocument};
+use mdflip_domain::{Document, DocumentId, OpenDocuments, Opened, window_title};
 
 /// What the window shows. Starts empty.
 #[derive(Debug, Default)]
 pub struct Session {
-    current: Option<Document>,
+    documents: OpenDocuments,
 }
 
 impl Session {
@@ -17,7 +19,24 @@ impl Session {
     /// The document displayed, if any.
     #[must_use]
     pub fn current(&self) -> Option<&Document> {
-        self.current.as_ref()
+        self.documents.displayed()
+    }
+
+    /// The id of the document displayed, if any.
+    #[must_use]
+    pub fn current_id(&self) -> Option<DocumentId> {
+        self.documents.displayed_id()
+    }
+
+    /// The open document `id`, if any.
+    #[must_use]
+    pub fn document(&self, id: DocumentId) -> Option<&Document> {
+        self.documents.get(id)
+    }
+
+    /// The open documents, one per tab, in the order they were opened.
+    pub fn documents(&self) -> impl Iterator<Item = (DocumentId, &Document)> {
+        self.documents.iter()
     }
 
     /// The window title for the document displayed.
@@ -26,29 +45,82 @@ impl Session {
         window_title(self.current())
     }
 
-    /// Displays `document` in place of the current one.
-    pub(crate) fn show(&mut self, document: Document) -> &Document {
-        self.current.insert(document)
+    /// Opens a document read from disk in a new tab, or displays the tab of
+    /// its file when it is already open.
+    pub(crate) fn open(&mut self, chosen: ChosenDocument) -> ShownDocument<'_> {
+        let (key, document) = chosen.into_parts();
+        let opened = self.documents.open(key, document);
+        self.shown(opened.id(), matches!(opened, Opened::New(_)))
+    }
+
+    /// Displays the open document `id`, or nothing when there is none.
+    pub(crate) fn show(&mut self, id: DocumentId) -> Option<ShownDocument<'_>> {
+        self.documents.show(id)?;
+        Some(self.shown(id, false))
+    }
+
+    fn shown(&self, id: DocumentId, new_tab: bool) -> ShownDocument<'_> {
+        ShownDocument {
+            id,
+            new_tab,
+            document: self
+                .documents
+                .get(id)
+                .expect("the document was just opened or shown"),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    fn chosen(path: &str, content: &str) -> ChosenDocument {
+        ChosenDocument::new(PathBuf::from(path), Document::new(path, content))
+    }
 
     #[test]
     fn a_new_session_shows_nothing() {
         let session = Session::new();
         assert!(session.current().is_none());
+        assert!(session.current_id().is_none());
+        assert_eq!(session.documents().count(), 0);
         assert_eq!(session.window_title(), "MdFlip");
     }
 
     #[test]
-    fn showing_a_document_replaces_the_current_one() {
+    fn opening_a_second_document_adds_a_tab_and_displays_it() {
         let mut session = Session::new();
-        session.show(Document::new("a.md", "a"));
-        session.show(Document::new("b.md", "b"));
+        let a = session.open(chosen("a.md", "a")).id;
+        let b = session.open(chosen("b.md", "b"));
+        assert!(b.new_tab);
+        let b = b.id;
         assert_eq!(session.current(), Some(&Document::new("b.md", "b")));
+        assert_eq!(session.current_id(), Some(b));
+        assert_eq!(session.document(a), Some(&Document::new("a.md", "a")));
+        assert_eq!(session.documents().count(), 2);
         assert_eq!(session.window_title(), "b.md - MdFlip");
+    }
+
+    #[test]
+    fn showing_a_tab_changes_the_window_title() {
+        let mut session = Session::new();
+        let a = session.open(chosen("a.md", "a")).id;
+        session.open(chosen("b.md", "b"));
+
+        let shown = session.show(a).expect("a.md is open");
+        assert_eq!(shown.document.content(), "a");
+        assert!(!shown.new_tab);
+        assert_eq!(session.window_title(), "a.md - MdFlip");
+    }
+
+    #[test]
+    fn showing_an_unknown_tab_changes_nothing() {
+        let mut session = Session::new();
+        let a = session.open(chosen("a.md", "a")).id;
+        assert!(session.show(DocumentId::new(a.get() + 1)).is_none());
+        assert_eq!(session.current_id(), Some(a));
+        assert_eq!(session.window_title(), "a.md - MdFlip");
     }
 }

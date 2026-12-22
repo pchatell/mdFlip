@@ -12,6 +12,11 @@ pub trait FileStore {
     ///
     /// [`DocumentError`] when the file is missing, unreadable or not UTF-8.
     fn read_to_string(&self, path: &Path) -> Result<String, DocumentError>;
+
+    /// The canonical form of `path`: absolute, with `.`, `..` and symbolic
+    /// links resolved, so that two spellings of one file compare equal.
+    /// `path` as it is when it cannot be resolved.
+    fn canonical_path(&self, path: &Path) -> PathBuf;
 }
 
 /// Lets the user choose a file to open (a native dialog in the app).

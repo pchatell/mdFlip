@@ -48,6 +48,7 @@ fn run() -> tauri::Result<()> {
             commands::list_recent_files,
             commands::open_recent_file,
             commands::follow_link,
+            commands::show_document,
             commands::get_theme,
             commands::set_theme
         ])

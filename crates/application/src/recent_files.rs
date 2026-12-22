@@ -2,7 +2,7 @@
 //! and reopen one.
 
 use crate::{ChosenDocument, FileStore, OpenFailure, SettingsError, SettingsStore};
-use mdflip_domain::{Document, DocumentError};
+use mdflip_domain::DocumentError;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -108,13 +108,16 @@ impl<'a, S: FileStore + ?Sized, T: SettingsStore + ?Sized> OpenRecentFile<'a, S,
         if !settings.recent_files.contains(path) {
             return Err(fail(DocumentError::NotFound, None));
         }
-        match self.store.read_to_string(path) {
-            Ok(content) => Ok(ChosenDocument::new(Document::new(path, content))),
-            Err(DocumentError::NotFound) => {
+        match ChosenDocument::read(self.store, path.to_path_buf()) {
+            Ok(chosen) => Ok(chosen),
+            Err(OpenFailure {
+                error: DocumentError::NotFound,
+                ..
+            }) => {
                 settings.recent_files.remove(path);
                 Err(fail(DocumentError::NotFound, self.settings.save(&settings).err()))
             }
-            Err(error) => Err(fail(error, None)),
+            Err(failure) => Err(fail(failure.error, None)),
         }
     }
 }
@@ -190,6 +193,10 @@ mod tests {
         fn read_to_string(&self, path: &Path) -> Result<String, DocumentError> {
             self.0.get(path).cloned().unwrap_or(Err(DocumentError::NotFound))
         }
+
+        fn canonical_path(&self, path: &Path) -> PathBuf {
+            path.to_path_buf()
+        }
     }
 
     #[test]
@@ -237,7 +244,7 @@ mod tests {
             .execute(Path::new("/docs/a.md"))
             .unwrap();
 
-        assert_eq!(chosen.show(&mut session).content(), "# A");
+        assert_eq!(chosen.show(&mut session).document.content(), "# A");
         assert_eq!(session.window_title(), "a.md - MdFlip");
         assert_eq!(settings.saves.get(), 0, "reading alone saves nothing");
     }

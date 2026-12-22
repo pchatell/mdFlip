@@ -1,7 +1,7 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010) and #90 (ADR 0011).
+//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0012).
 //! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
@@ -9,9 +9,9 @@ use crate::opener::OpenerPlugin;
 use mdflip_application::{
     ChooseTheme, ChosenDocument, ExternalOpener, FollowLink, FollowedLink, GetTheme, ListRecentFiles,
     OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure, RecordRecentFile, RenderPreview,
-    RenderedHtml, Session, SettingsError, SettingsStore,
+    RenderedHtml, Session, SettingsError, SettingsStore, ShowDocument,
 };
-use mdflip_domain::{Document, DocumentError, Settings, ThemeChoice};
+use mdflip_domain::{Document, DocumentError, DocumentId, Settings, ThemeChoice};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
 use serde::Serialize;
 use std::path::Path;
@@ -23,6 +23,8 @@ use tauri::{Manager as _, State, WebviewWindow};
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDocument {
+    /// Names the tab of the document in `follow_link` and `show_document`.
+    pub id: u64,
     pub path: String,
     pub file_name: String,
     pub content: String,
@@ -31,8 +33,9 @@ pub struct OpenedDocument {
 }
 
 impl OpenedDocument {
-    fn new(document: &Document, html: RenderedHtml) -> Self {
+    fn new(id: DocumentId, document: &Document, html: RenderedHtml) -> Self {
         Self {
+            id: id.get(),
             path: document.path().display().to_string(),
             file_name: document.file_name(),
             content: document.content().to_owned(),
@@ -157,7 +160,8 @@ impl Drop for OpenDialogToken<'_> {
 }
 
 /// `open_document()`: shows the native open dialog filtered on Markdown,
-/// reads and renders the chosen file, records it in the recent files and sets the
+/// reads and renders the chosen file in a new tab (or shows its tab when it
+/// is already open), records it in the recent files and sets the
 /// window title. Resolves to `null` when
 /// the dialog is cancelled, or when a dialog is already open. On failure the
 /// displayed document is unchanged.
@@ -204,8 +208,8 @@ fn recent_paths(store: &(impl SettingsStore + ?Sized)) -> Vec<String> {
         .collect()
 }
 
-/// `open_recent_file(path)`: reopens a file of the recent files list,
-/// renders it and sets the window title. Only a listed path is read. A file that no longer
+/// `open_recent_file(path)`: reopens a file of the recent files list in a
+/// tab, like `open_document`, renders it and sets the window title. Only a listed path is read. A file that no longer
 /// exists is removed from the list and reported as `NotFound`; on any
 /// failure the displayed document is unchanged.
 #[tauri::command]
@@ -232,29 +236,30 @@ pub enum FollowedLinkPayload {
     Document { document: OpenedDocument },
 }
 
-/// `follow_link(href)`: follows a link clicked in the preview. An `http(s)`
-/// or `mailto` URL opens in the system's default program; a relative `.md`
-/// or `.markdown` file, resolved from the folder of the displayed document,
-/// replaces it like `open_document` (rendered, recorded in the recent files,
-/// window title); anything else, anchors included, is ignored. On failure
-/// the displayed document is unchanged.
+/// `follow_link(id, href)`: follows a link clicked in the preview of the
+/// document `id`. An `http(s)` or `mailto` URL opens in the system's
+/// default program; a relative `.md` or `.markdown` file, resolved from the
+/// folder of the document `id`, opens in a new tab like `open_document`
+/// (rendered, recorded in the recent files, window title); anything else,
+/// anchors included, is ignored. On failure the displayed document is
+/// unchanged. A relative link of an unknown `id` is ignored.
 ///
-/// The link is resolved against the document displayed when the command
-/// starts; the session lock is not held while the file is read.
+/// The session lock is not held while the file is read.
 #[tauri::command]
 pub async fn follow_link(
     window: WebviewWindow,
     session: State<'_, Mutex<Session>>,
     settings: State<'_, SettingsState>,
+    id: u64,
     href: String,
 ) -> Result<FollowedLinkPayload, PathOpenError> {
-    let current = session
+    let source = session
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .current()
+        .document(DocumentId::new(id))
         .map(|document| document.path().to_path_buf());
     let opener = OpenerPlugin::new(window.app_handle());
-    let followed = follow(&opener, current.as_deref(), &href).map_err(|failure| {
+    let followed = follow(&opener, source.as_deref(), &href).map_err(|failure| {
         eprintln!("MdFlip: {failure}");
         PathOpenError::from(failure)
     })?;
@@ -270,6 +275,30 @@ pub async fn follow_link(
             document: show(&window, &session, &settings, chosen),
         },
     })
+}
+
+/// `show_document(id)`: displays the open document `id`, the tab the reader
+/// chose, and sets the window title. An unknown `id` is ignored.
+// Tauri hands `State` over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn show_document(window: WebviewWindow, session: State<'_, Mutex<Session>>, id: u64) {
+    if let Some(title) = show_tab(&session, DocumentId::new(id)) {
+        set_title(&window, &title);
+    }
+}
+
+/// Displays the tab `id`; the new window title, or `None` for an unknown id.
+fn show_tab(session: &Mutex<Session>, id: DocumentId) -> Option<String> {
+    let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+    ShowDocument::new().execute(&mut session, id)?;
+    Some(session.window_title())
+}
+
+fn set_title(window: &WebviewWindow, title: &str) {
+    if let Err(error) = window.set_title(title) {
+        eprintln!("MdFlip: cannot set the window title: {error}");
+    }
 }
 
 /// `get_theme()`: the theme the reader chose, `"light"`, `"dark"` or
@@ -320,10 +349,13 @@ fn read_recent(
     OpenRecentFile::new(&StdFileStore, store).execute(path)
 }
 
-/// Displays a document read from disk: renders it, puts it in the session,
-/// records it in the recent files and sets the window title.
+/// Displays a document read from disk: renders it, opens it in a tab of the
+/// session (or shows its tab when the file is already open), records it in
+/// the recent files and sets the window title.
 ///
-/// The document is rendered before any lock is taken.
+/// The document is rendered before any lock is taken. When its file was
+/// already open, the payload carries the document of that tab, rendered
+/// after the lock is released.
 ///
 /// The file is recorded while the session lock is still held, so that two
 /// near-simultaneous opens record their files in the order they are shown:
@@ -335,22 +367,26 @@ fn show(
     settings: &SettingsState,
     chosen: ChosenDocument,
 ) -> OpenedDocument {
-    let html = render(&chosen);
-    let (opened, title) = {
+    let html = render(chosen.document());
+    let (id, shown, title) = {
         let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
-        let document = chosen.show(&mut session);
-        record(&**settings.lock(), document.path());
-        (OpenedDocument::new(document, html), session.window_title())
+        let shown = chosen.show(&mut session);
+        record(&**settings.lock(), shown.document.path());
+        let id = shown.id;
+        let shown = if shown.new_tab {
+            Ok(OpenedDocument::new(id, shown.document, html))
+        } else {
+            Err(shown.document.clone())
+        };
+        (id, shown, session.window_title())
     };
-    if let Err(error) = window.set_title(&title) {
-        eprintln!("MdFlip: cannot set the window title: {error}");
-    }
-    opened
+    set_title(window, &title);
+    shown.unwrap_or_else(|open| OpenedDocument::new(id, &open, render(&open)))
 }
 
-/// The preview of a document read from disk.
-fn render(chosen: &ChosenDocument) -> RenderedHtml {
-    RenderPreview::new(&ComrakRenderer).execute(chosen.document())
+/// The preview of a document.
+fn render(document: &Document) -> RenderedHtml {
+    RenderPreview::new(&ComrakRenderer).execute(document)
 }
 
 /// Records an opened file in the recent files. A failure only costs the
@@ -383,11 +419,12 @@ mod tests {
     fn an_opened_document_is_sent_as_camel_case_json() {
         let document = Document::new("docs/notes.md", "# Notes");
         let html = RenderedHtml::new("<h1>Notes</h1>\n");
-        let value = serde_json::to_value(OpenedDocument::new(&document, html)).unwrap();
+        let value = serde_json::to_value(OpenedDocument::new(DocumentId::new(3), &document, html)).unwrap();
         let path = PathBuf::from("docs/notes.md").display().to_string();
         assert_eq!(
             value,
             json!({
+                "id": 3,
                 "path": path,
                 "fileName": "notes.md",
                 "content": "# Notes",
@@ -443,8 +480,11 @@ mod tests {
 
         let mut session = Session::new();
         let chosen = read_recent(&store, &a).unwrap();
-        assert_eq!(render(&chosen).as_str(), "<h1 id=\"user-content-a\">A</h1>\n");
-        assert_eq!(chosen.show(&mut session).content(), "# A");
+        assert_eq!(
+            render(chosen.document()).as_str(),
+            "<h1 id=\"user-content-a\">A</h1>\n"
+        );
+        assert_eq!(chosen.show(&mut session).document.content(), "# A");
 
         let failure = read_recent(&store, &b).unwrap_err();
         assert_eq!(failure.failure.error, DocumentError::NotFound);
@@ -461,12 +501,16 @@ mod tests {
             serde_json::to_value(FollowedLinkPayload::Ignored).unwrap(),
             json!({ "kind": "ignored" })
         );
-        let document = OpenedDocument::new(&Document::new("a.md", "# A"), RenderedHtml::new("<h1>A</h1>"));
+        let document = OpenedDocument::new(
+            DocumentId::new(1),
+            &Document::new("a.md", "# A"),
+            RenderedHtml::new("<h1>A</h1>"),
+        );
         assert_eq!(
             serde_json::to_value(FollowedLinkPayload::Document { document }).unwrap(),
             json!({
                 "kind": "document",
-                "document": { "path": "a.md", "fileName": "a.md", "content": "# A", "html": "<h1>A</h1>" }
+                "document": { "id": 1, "path": "a.md", "fileName": "a.md", "content": "# A", "html": "<h1>A</h1>" }
             })
         );
     }
@@ -507,7 +551,7 @@ mod tests {
         };
         assert_eq!(chosen.document().path(), dir.path().join("other.md"));
         assert_eq!(
-            render(&chosen).as_str(),
+            render(chosen.document()).as_str(),
             "<h1 id=\"user-content-other\">Other</h1>\n"
         );
 
@@ -518,6 +562,33 @@ mod tests {
             Ok(FollowedLink::External { error: None })
         );
         assert_eq!(*browser.0.borrow(), ["https://example.com"]);
+    }
+
+    #[test]
+    fn showing_a_tab_gives_the_new_title_and_an_unknown_tab_none() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        for name in ["a.md", "b.md"] {
+            fs::write(dir.path().join(name), format!("# {name}")).unwrap();
+        }
+        let session = Mutex::new(Session::new());
+        let a = {
+            let mut session = session.lock().unwrap();
+            let a = read_recent_or_record(&store, &dir.path().join("a.md"))
+                .show(&mut session)
+                .id;
+            read_recent_or_record(&store, &dir.path().join("b.md")).show(&mut session);
+            a
+        };
+        assert_eq!(show_tab(&session, a), Some("a.md - MdFlip".to_owned()));
+        assert_eq!(show_tab(&session, DocumentId::new(99)), None);
+        assert_eq!(session.lock().unwrap().current_id(), Some(a));
+    }
+
+    /// Records `path` in the recent files, then reads it as a recent file.
+    fn read_recent_or_record(store: &JsonSettingsStore, path: &Path) -> ChosenDocument {
+        record(store, path);
+        read_recent(store, path).unwrap()
     }
 
     #[test]

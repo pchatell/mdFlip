@@ -10,10 +10,11 @@ mod ports;
 mod recent_files;
 mod render_preview;
 mod session;
+mod show_document;
 mod theme;
 
 pub use follow_link::{FollowLink, FollowedLink};
-pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
+pub use open_document::{ChosenDocument, OpenDocument, OpenFailure, ShownDocument};
 pub use ports::{
     ExternalOpener, FilePicker, FileStore, MarkdownRenderer, OpenerError, RenderedHtml, SettingsError,
     SettingsStore,
@@ -21,4 +22,5 @@ pub use ports::{
 pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use render_preview::RenderPreview;
 pub use session::Session;
+pub use show_document::ShowDocument;
 pub use theme::{ChooseTheme, GetTheme};

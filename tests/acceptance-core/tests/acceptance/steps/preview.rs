@@ -2,7 +2,8 @@
 //! `StdFileStore` on a scratch folder and the real `ComrakRenderer`.
 //!
 //! - "Render a Markdown file on open" (issue #18).
-//! - "Follow links in a document" (issue #22).
+//! - "Follow links in a document" (issue #22), and a link to another
+//!   document opened in a new tab (issue #91).
 
 // cucumber hands captured parameters over by value.
 #![allow(clippy::needless_pass_by_value)]
@@ -127,22 +128,45 @@ fn no_script(world: &mut AcceptanceWorld) {
 
 // "Follow links in a document" (issue #22), with a recording browser.
 
+/// `Given "notes.md" is open` (issue #91): the file, holding a link to
+/// "other.md", opened through the dialog.
+#[given(expr = "{string} is open")]
+fn is_open(world: &mut AcceptanceWorld, name: String) {
+    let title = name.trim_end_matches(".md");
+    let markdown = format!("# {title}\n\nSee [the other document](other.md).\n");
+    fs::write(world.dir.path().join(&name), markdown).unwrap();
+    open_and_render(world, &name);
+}
+
+/// The link is clicked in the document displayed, as the app does it: the
+/// backend follows it from the document's tab id. With no document open
+/// yet, a document "links.md" holding the link is opened first. A Markdown
+/// target whose name starts with "missing" is not on disk; any other one is.
 #[when(expr = "I click a link to {string}")]
 fn click_link(world: &mut AcceptanceWorld, href: String) {
-    let markdown = format!("# Links\n\n[the link]({href})\n");
-    fs::write(world.dir.path().join("links.md"), markdown).unwrap();
-    open_and_render(world, "links.md");
-    assert!(
-        html(world).contains(&format!(r#"href="{href}""#)),
-        "the document has no link to {href}"
-    );
-    let current = world
-        .files
-        .session
-        .current()
+    if world.files.session.current().is_none() {
+        let markdown = format!("# Links\n\n[the link]({href})\n");
+        fs::write(world.dir.path().join("links.md"), markdown).unwrap();
+        open_and_render(world, "links.md");
+    }
+    let has_link = |html: &str| html.contains(&format!(r#"href="{href}""#));
+    assert!(has_link(html(world)), "the document has no link to {href}");
+    let target = world.dir.path().join(&href);
+    if href.ends_with(".md") && !href.starts_with("missing") && !target.exists() {
+        fs::write(
+            &target,
+            format!("# {}\n\nThe linked document.\n", href.trim_end_matches(".md")),
+        )
+        .unwrap();
+    }
+    let session = &world.files.session;
+    let source = session.current_id().expect("a document is displayed");
+    world.preview.source = Some((source, session.documents().count()));
+    let source_path = session
+        .document(source)
         .map(|document| document.path().to_path_buf());
     let followed = FollowLink::new(&StdFileStore, &world.preview.browser)
-        .execute(current.as_deref(), &href)
+        .execute(source_path.as_deref(), &href)
         .map_err(|failure| failure.to_string())
         .map(|followed| match followed {
             FollowedLink::External { error: None } | FollowedLink::Ignored => {}
@@ -162,4 +186,19 @@ fn opens_in_browser(world: &mut AcceptanceWorld) {
     assert_eq!(world.preview.browser.opened(), [clicked]);
     let document = world.files.session.current().expect("a document is displayed");
     assert_eq!(document.file_name(), "links.md", "the displayed document stays");
+}
+
+#[then(expr = "{string} opens in a new tab")]
+fn opens_in_new_tab(world: &mut AcceptanceWorld, name: String) {
+    assert_eq!(world.preview.followed, Some(Ok(())), "the link was not followed");
+    let (source, tabs_before) = world.preview.source.expect("a link was clicked");
+    let session = &world.files.session;
+    let displayed = session.current_id().expect("a document is displayed");
+    assert_ne!(displayed, source, "the link opened in the tab it was clicked in");
+    let document = session.document(displayed).expect("the new tab holds a document");
+    assert_eq!(document.file_name(), name);
+    assert!(document.content().contains("The linked document."));
+    assert!(session.document(source).is_some(), "the source tab was closed");
+    assert_eq!(session.documents().count(), tabs_before + 1, "not one new tab");
+    assert_eq!(session.window_title(), format!("{name} - MdFlip"));
 }

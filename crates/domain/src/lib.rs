@@ -6,12 +6,14 @@
 
 mod document;
 mod link;
+mod open_documents;
 mod recent_files;
 mod settings;
 mod theme;
 
 pub use document::{APP_NAME, Document, DocumentError, FileFilter, MARKDOWN_FILTER, file_name, window_title};
 pub use link::{EXTERNAL_SCHEMES, LinkTarget, resolve_link};
+pub use open_documents::{DocumentId, OpenDocuments, Opened};
 pub use recent_files::RecentFiles;
 pub use settings::Settings;
 pub use theme::{ThemeChoice, UnknownTheme};
