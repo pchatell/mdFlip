@@ -332,6 +332,43 @@ mod tests {
     }
 
     #[test]
+    fn an_svg_data_url_is_removed_outside_an_image_source() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        let svg = "data:image/svg+xml;base64,PHN2Zy8+";
+        assert_eq!(
+            clean(&format!("<a href=\"{svg}\">x</a>")),
+            "<a rel=\"noopener noreferrer\">x</a>"
+        );
+        assert_eq!(
+            clean(&format!("<img src=\"a.png\" alt=\"{svg}\" title=\"{svg}\">")),
+            "<img src=\"a.png\">"
+        );
+    }
+
+    #[test]
+    fn a_data_scheme_is_matched_whatever_its_case_and_leading_spaces() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        for scheme in ["DATA:", "DaTa:", " \t\nData:"] {
+            let url = format!("{scheme}image/svg+xml;base64,PHN2Zy8+");
+            assert_eq!(
+                clean(&format!("<a href=\"{url}\">x</a>")),
+                "<a rel=\"noopener noreferrer\">x</a>",
+                "{url:?}"
+            );
+            assert_eq!(
+                clean(&format!("<img src=\"a.png\" alt=\"{url}\" title=\"{url}\">")),
+                "<img src=\"a.png\">",
+                "{url:?}"
+            );
+            assert_eq!(
+                clean(&format!("<img src=\"{scheme}text/html,hi\">")),
+                "<img>",
+                "{scheme:?}"
+            );
+        }
+    }
+
+    #[test]
     fn only_the_placeholder_class_is_kept() {
         let clean = |html: &str| SANITIZER.clean(html).to_string();
         assert_eq!(
