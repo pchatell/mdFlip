@@ -109,7 +109,10 @@
   async function open() {
     opening = true;
     try {
-      await display(afterOpen(screen, await gateway.openDocument()));
+      // The screen is read once the dialog closes: a tab may have been
+      // displayed meanwhile.
+      const result = await gateway.openDocument();
+      await display(afterOpen(screen, result));
     } finally {
       opening = false;
     }
@@ -118,7 +121,8 @@
   async function openRecent(path: string) {
     opening = true;
     try {
-      await display(afterRecentOpen(screen, await gateway.openRecentFile(path)));
+      const result = await gateway.openRecentFile(path);
+      await display(afterRecentOpen(screen, result));
     } finally {
       opening = false;
     }
@@ -171,7 +175,8 @@
     }
     opening = true;
     try {
-      await display(afterFollow(screen, await gateway.followLink(source, href)));
+      const result = await gateway.followLink(source, href);
+      await display(afterFollow(screen, result));
     } finally {
       opening = false;
     }

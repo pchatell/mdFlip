@@ -45,7 +45,7 @@
   }
 </script>
 
-<div class="tabs" role="tablist" aria-label="Open documents" tabindex="-1" bind:this={list}>
+<div class="tabs" role="tablist" aria-label="Open documents" bind:this={list}>
   {#each documents as document (document.id)}
     {@const selected = document.id === displayed}
     <button
