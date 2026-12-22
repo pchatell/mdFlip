@@ -3,6 +3,8 @@
 //!
 //! - "Render a Markdown file on open" (issue #18).
 //! - "Follow links in a document" (issue #22).
+//! - "Display images with relative paths" (issue #21), with the real
+//!   `StdImageStore`.
 
 // cucumber hands captured parameters over by value.
 #![allow(clippy::needless_pass_by_value)]
@@ -11,7 +13,8 @@ use crate::world::AcceptanceWorld;
 use acceptance_core::ScriptedPicker;
 use cucumber::{given, then, when};
 use mdflip_application::{FollowLink, FollowedLink, OpenDocument, RenderPreview};
-use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
+use mdflip_domain::data_url;
+use mdflip_infrastructure::{ComrakRenderer, StdFileStore, StdImageStore};
 use std::fs;
 
 /// Opens `name` as the app does: read through the dialog, render, show.
@@ -21,7 +24,7 @@ fn open_and_render(world: &mut AcceptanceWorld, name: &str) {
         .choose_and_read()
         .map(|chosen| {
             let chosen = chosen.expect("the dialog was not cancelled");
-            let html = RenderPreview::new(&ComrakRenderer).execute(chosen.document());
+            let html = RenderPreview::new(&ComrakRenderer, &StdImageStore).execute(chosen.document());
             chosen.show(&mut world.files.session);
             html.into_string()
         })
@@ -162,4 +165,96 @@ fn opens_in_browser(world: &mut AcceptanceWorld) {
     assert_eq!(world.preview.browser.opened(), [clicked]);
     let document = world.files.session.current().expect("a document is displayed");
     assert_eq!(document.file_name(), "links.md", "the displayed document stays");
+}
+
+// "Display images with relative paths" (issue #21). The document is opened
+// by the shared step "I open {string}"; the steps below render what it shows.
+
+/// A 1×1 PNG.
+const LOGO_PNG: [u8; 67] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00,
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00,
+    0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01,
+    0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+const IMAGE_ALT: &str = "The logo";
+
+/// Writes `name`, creating its folders.
+fn write_in_dir(world: &AcceptanceWorld, name: &str, bytes: &[u8]) {
+    let path = world.dir.path().join(name);
+    fs::create_dir_all(path.parent().expect("a file in the scratch folder")).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+#[given(expr = "{string} references {string}")]
+fn references(world: &mut AcceptanceWorld, document: String, src: String) {
+    let markdown = format!("# Guide\n\nIntro text.\n\n![{IMAGE_ALT}]({src})\n\nOutro text.\n");
+    write_in_dir(world, &document, markdown.as_bytes());
+    world.preview.image_src = Some(src);
+}
+
+#[given(expr = "{string} references {string} which does not exist")]
+fn references_missing(world: &mut AcceptanceWorld, document: String, src: String) {
+    references(world, document, src);
+    let missing = world
+        .dir
+        .path()
+        .join(world.preview.image_src.as_deref().unwrap_or_default());
+    assert!(!missing.exists(), "{} exists", missing.display());
+}
+
+#[given(expr = "{string} exists")]
+fn image_exists(world: &mut AcceptanceWorld, name: String) {
+    write_in_dir(world, &name, &LOGO_PNG);
+    world.preview.image_bytes = Some(LOGO_PNG.to_vec());
+}
+
+/// The preview of the document displayed, as the app renders it on open.
+fn displayed_preview(world: &AcceptanceWorld) -> String {
+    let document = world.files.session.current().expect("a document is displayed");
+    RenderPreview::new(&ComrakRenderer, &StdImageStore)
+        .execute(document)
+        .into_string()
+}
+
+#[then("the image is displayed")]
+fn image_displayed(world: &mut AcceptanceWorld) {
+    let html = displayed_preview(world);
+    let src = world
+        .preview
+        .image_src
+        .as_deref()
+        .expect("an image is referenced");
+    let expected = match &world.preview.image_bytes {
+        // A local image reaches the webview inlined, as the file holds it.
+        Some(bytes) => data_url("image/png", bytes),
+        None => src.to_owned(),
+    };
+    let image = format!("<img src=\"{expected}\" alt=\"{IMAGE_ALT}\">");
+    assert!(html.contains(&image), "{image:?} not found in {html:?}");
+    assert!(!html.contains("image-placeholder"), "a placeholder in {html:?}");
+}
+
+#[then("a placeholder shows the alt text of the image")]
+fn placeholder_shown(world: &mut AcceptanceWorld) {
+    let html = displayed_preview(world);
+    let placeholder = format!("<span class=\"image-placeholder\">{IMAGE_ALT}</span>");
+    assert!(
+        html.contains(&placeholder),
+        "{placeholder:?} not found in {html:?}"
+    );
+    assert!(!html.contains("<img"), "an image is left in {html:?}");
+}
+
+#[then("the rest of the document is rendered")]
+fn rest_rendered(world: &mut AcceptanceWorld) {
+    let html = displayed_preview(world);
+    for fragment in [
+        "<h1 id=\"user-content-guide\">Guide</h1>",
+        "<p>Intro text.</p>",
+        "<p>Outro text.</p>",
+    ] {
+        assert!(html.contains(fragment), "{fragment:?} not found in {html:?}");
+    }
 }
