@@ -3,6 +3,7 @@
 //!
 //! - "Render a Markdown file on open" (issue #18).
 //! - "Follow links in a document" (issue #22).
+//! - "Render GitHub Flavored Markdown extensions" (issue #19).
 //! - "Display images with relative paths" (issue #21), with the real
 //!   `StdImageStore`.
 
@@ -126,6 +127,44 @@ fn no_script(world: &mut AcceptanceWorld) {
     let html = html(world).to_ascii_lowercase();
     assert!(!html.contains("<script"), "a script element is left in {html:?}");
     assert!(!html.contains("alert(1)"), "the script text is left in {html:?}");
+}
+
+// "Render GitHub Flavored Markdown extensions" (issue #19).
+
+#[given(expr = "a file containing a pipe table with the columns {string} and {string}")]
+fn file_with_table(world: &mut AcceptanceWorld, first: String, second: String) {
+    let markdown = format!("| {first} | {second} |\n| --- | --- |\n| Ann | 7 |\n");
+    fs::write(world.dir.path().join("document.md"), markdown).unwrap();
+}
+
+/// A task item is a list item that starts with a disabled checkbox.
+#[then(expr = "I see a checked task {string}")]
+fn checked_task(world: &mut AcceptanceWorld, text: String) {
+    shows(
+        world,
+        &format!(r#"<li><input type="checkbox" checked="" disabled=""> {text}</li>"#),
+    );
+}
+
+#[then(expr = "I see {string} struck through")]
+fn struck_through(world: &mut AcceptanceWorld, text: String) {
+    shows(world, &format!("<del>{text}</del>"));
+}
+
+#[then(expr = "I see a link to {string}")]
+fn link_to(world: &mut AcceptanceWorld, url: String) {
+    shows(
+        world,
+        &format!(r#"<a href="{url}" rel="noopener noreferrer">{url}</a>"#),
+    );
+}
+
+#[then(expr = "I see a table with the headers {string} and {string}")]
+fn table_headers(world: &mut AcceptanceWorld, first: String, second: String) {
+    shows(
+        world,
+        &format!("<table>\n<thead>\n<tr>\n<th>{first}</th>\n<th>{second}</th>\n</tr>\n</thead>"),
+    );
 }
 
 // "Follow links in a document" (issue #22), with a recording browser.

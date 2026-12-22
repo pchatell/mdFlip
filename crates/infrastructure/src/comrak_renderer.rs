@@ -1,6 +1,6 @@
 //! The Markdown renderer: `comrak` for standard Markdown, then `ammonia` to remove
 //! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010,
-//! ADR 0012).
+//! ADR 0012, ADR 0013).
 
 use comrak::adapters::{HeadingAdapter, HeadingMeta};
 use comrak::html::{ChildRendering, format_node_default};
@@ -22,7 +22,9 @@ pub const IMAGE_PLACEHOLDER_CLASS: &str = "image-placeholder";
 
 /// The sanitizer: `ammonia`'s defaults, plus `id` on headings, always
 /// prefixed with [`HEADING_ID_PREFIX`], the image placeholder class on
-/// `span`, and `data:image/...` URLs on `img src` only (ADR 0012).
+/// `span`, `data:image/...` URLs on `img src` only (ADR 0012), and the inert
+/// task checkbox: an `<input>` that keeps only `checked`, and is always
+/// `type="checkbox"` and `disabled` whatever it came with (ADR 0013).
 static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut builder = ammonia::Builder::default();
     for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
@@ -33,6 +35,24 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     builder.add_url_schemes(["data"]);
     builder.attribute_filter(only_images_hold_data);
     builder
+        .add_tags(["input"])
+        .add_tag_attributes("input", ["checked"])
+        .add_tag_attribute_values("input", "type", ["checkbox"])
+        .set_tag_attribute_value("input", "type", "checkbox")
+        .set_tag_attribute_value("input", "disabled", "");
+    builder
+});
+
+/// The `comrak` options: `CommonMark` plus the GitHub extensions of #19
+/// (tables, task lists, strikethrough, autolinks). Footnotes, shortcodes and
+/// the other extensions stay off; raw HTML stays dropped (`unsafe` off).
+static OPTIONS: LazyLock<Options<'static>> = LazyLock::new(|| {
+    let mut options = Options::default();
+    options.extension.table = true;
+    options.extension.tasklist = true;
+    options.extension.strikethrough = true;
+    options.extension.autolink = true;
+    options
 });
 
 /// Keeps a `data:` URL only as the `src` of an `img`, and only for an
@@ -49,8 +69,8 @@ fn only_images_hold_data<'u>(element: &str, attribute: &str, value: &'u str) -> 
 
 /// Renders standard Markdown with `comrak` and sanitizes the result with `ammonia`.
 ///
-/// GitHub extensions and code highlighting are off: their stories enable
-/// them. Raw HTML in the Markdown is dropped by `comrak` already, and
+/// Tables, task lists, strikethrough and autolinks are on; footnotes,
+/// shortcodes and code highlighting are off. Raw HTML in the Markdown is dropped by `comrak` already, and
 /// `ammonia` removes scripts, event attributes and `javascript:` links
 /// from whatever comes out, as a second barrier.
 ///
@@ -65,9 +85,8 @@ pub struct ComrakRenderer;
 
 impl MarkdownRenderer for ComrakRenderer {
     fn render(&self, markdown: &str, images: &dyn Fn(&str) -> PreviewImage) -> RenderedHtml {
-        let options = Options::default();
         let arena = Arena::new();
-        let root = comrak::parse_document(&arena, markdown, &options);
+        let root = comrak::parse_document(&arena, markdown, &OPTIONS);
         let mut shown = HashMap::new();
         for node in root.descendants() {
             if let NodeValue::Image(ref link) = node.data().value {
@@ -79,7 +98,7 @@ impl MarkdownRenderer for ComrakRenderer {
         plugins.render.heading_adapter = Some(&headings);
         let mut html = String::new();
         // Writing to a `String` cannot fail.
-        let _ = ImageFormatter::format_document_with_plugins(root, &options, &mut html, &plugins, shown);
+        let _ = ImageFormatter::format_document_with_plugins(root, &OPTIONS, &mut html, &plugins, shown);
         RenderedHtml::new(SANITIZER.clean(&html).to_string())
     }
 }
@@ -239,8 +258,79 @@ mod tests {
     }
 
     #[test]
-    fn github_extensions_are_off() {
-        assert_eq!(render("~~gone~~"), "<p>~~gone~~</p>\n");
+    fn renders_the_github_extensions() {
+        for (markdown, html) in [
+            (
+                "- [x] done",
+                "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\"> done</li>\n</ul>\n",
+            ),
+            (
+                "- [ ] todo",
+                "<ul>\n<li><input type=\"checkbox\" disabled=\"\"> todo</li>\n</ul>\n",
+            ),
+            ("~~old~~", "<p><del>old</del></p>\n"),
+            (
+                "https://example.com",
+                "<p><a href=\"https://example.com\" rel=\"noopener noreferrer\">https://example.com</a></p>\n",
+            ),
+        ] {
+            assert_eq!(render(markdown), html, "rendering {markdown:?}");
+        }
+    }
+
+    #[test]
+    fn renders_a_pipe_table_with_its_alignment() {
+        assert_eq!(
+            render("| Name | Age |\n| :--- | ---: |\n| Ann | 7 |\n"),
+            concat!(
+                "<table>\n<thead>\n<tr>\n",
+                "<th align=\"left\">Name</th>\n<th align=\"right\">Age</th>\n",
+                "</tr>\n</thead>\n<tbody>\n<tr>\n",
+                "<td align=\"left\">Ann</td>\n<td align=\"right\">7</td>\n",
+                "</tr>\n</tbody>\n</table>\n",
+            )
+        );
+    }
+
+    #[test]
+    fn footnotes_and_shortcodes_stay_off() {
+        let footnote = render("Text[^1]\n\n[^1]: Note.\n");
+        assert!(!footnote.contains("<sup"), "{footnote:?}");
+        assert!(!footnote.contains("footnote"), "{footnote:?}");
+        assert_eq!(render(":smile:"), "<p>:smile:</p>\n");
+    }
+
+    /// The attributes of the single tag `html`, sorted: `ammonia` adds the
+    /// ones it sets in no fixed order.
+    fn attributes(html: &str) -> Vec<&str> {
+        let inner = html
+            .strip_prefix("<input")
+            .and_then(|rest| rest.strip_suffix('>'))
+            .unwrap_or_else(|| panic!("not a single input: {html:?}"));
+        let mut attributes: Vec<&str> = inner.split_whitespace().collect();
+        attributes.sort_unstable();
+        attributes
+    }
+
+    #[test]
+    fn an_input_is_always_an_inert_checkbox() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        for html in [
+            "<input type=\"text\" value=\"x\" name=\"n\">",
+            "<input>",
+            "<input type=\"checkbox\" onclick=\"alert(1)\" style=\"x\" class=\"c\">",
+            "<input type=\"image\" src=\"javascript:alert(1)\" formaction=\"x\">",
+        ] {
+            assert_eq!(
+                attributes(&clean(html)),
+                ["disabled=\"\"", "type=\"checkbox\""],
+                "cleaning {html:?}"
+            );
+        }
+        assert_eq!(
+            attributes(&clean("<input type=\"checkbox\" checked>")),
+            ["checked=\"\"", "disabled=\"\"", "type=\"checkbox\""]
+        );
     }
 
     #[test]
@@ -251,11 +341,18 @@ mod tests {
             "<img src=x onerror=alert(1)>",
             "[click](javascript:alert(1))",
             "<a href=\"javascript:alert(1)\">click</a>",
+            "javascript:alert(1)",
+            "www.example.com/\"onclick=\"alert(1)",
+            "- [x] <input onclick=alert(1)>",
+            "| a |\n| - |\n| <img src=x onerror=alert(1)> |",
         ] {
             let html = render(markdown).to_ascii_lowercase();
             assert!(!html.contains("<script"), "{markdown:?} gave {html:?}");
             assert!(!html.contains("onerror"), "{markdown:?} gave {html:?}");
-            assert!(!html.contains("javascript:"), "{markdown:?} gave {html:?}");
+            // An event attribute follows a space inside a tag; the same
+            // characters escaped in a URL or a text are harmless.
+            assert!(!html.contains(" onclick"), "{markdown:?} gave {html:?}");
+            assert!(!html.contains("href=\"javascript:"), "{markdown:?} gave {html:?}");
         }
     }
 
