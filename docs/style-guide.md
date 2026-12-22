@@ -180,6 +180,7 @@ Syntax colours are in [Code highlighting](#code-highlighting).
 
 - `hr`: no border, `height: 1px`, background `--color-border`, `margin: 2.2em 0`.
 - Images: `max-width: 100%`, `height: auto`, `display: block`, `margin: 1.5em auto`, `border-radius: 4px`.
+- Image placeholder (an image that is missing, unreadable or not shown): the alt text, `display: inline-block`, `padding: 0.25em 0.6em`, `1px dashed --color-border`, `border-radius: 4px`, background `--color-surface`, colour `--color-muted`, italic, `0.875em`.
 - Footnotes (GFM): size `0.875rem`, colour `--color-muted`, separated from the text by an `hr`.
 
 ### Mermaid diagrams

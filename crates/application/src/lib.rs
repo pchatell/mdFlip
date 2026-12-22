@@ -15,8 +15,8 @@ mod theme;
 pub use follow_link::{FollowLink, FollowedLink};
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure};
 pub use ports::{
-    ExternalOpener, FilePicker, FileStore, MarkdownRenderer, OpenerError, RenderedHtml, SettingsError,
-    SettingsStore,
+    ExternalOpener, FilePicker, FileStore, ImageError, ImageStore, MarkdownRenderer, OpenerError,
+    PreviewImage, RenderedHtml, SettingsError, SettingsStore,
 };
 pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use render_preview::RenderPreview;
