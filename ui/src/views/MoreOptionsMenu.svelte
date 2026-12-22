@@ -1,29 +1,41 @@
 <!-- The More options button of the view header and its menu
-     (docs/style-guide.md, "More options menu"): "Open…" and "Recent files",
-     whose files are read from the backend each time the group opens.
+     (docs/style-guide.md, "More options menu"): "Open…", "Recent files",
+     whose files are read from the backend each time the group opens, and
+     "Theme" (System, Light, Dark, the current one checked).
      Keyboard: arrows, Home and End move, Enter chooses, Right opens the
-     recent files and Left closes them, Escape and Tab close the menu and
-     give the focus back to the button. -->
+     recent files or the themes and Left closes them, Escape and Tab close
+     the menu and give the focus back to the button. -->
 <script lang="ts">
   import { tick } from "svelte";
-  import { menuFocusAfter, type RecentFile } from "../core";
+  import {
+    menuFocusAfter,
+    THEME_CHOICES,
+    themeLabel,
+    type RecentFile,
+    type ThemeChoice,
+  } from "../core";
   import type { DocumentGateway } from "../gateways";
   import Icon from "./icons/Icon.svelte";
 
   let {
     gateway,
     disabled,
+    theme,
     onopen,
     onpick,
+    onchoosetheme,
   }: {
     gateway: DocumentGateway;
     disabled: boolean;
+    theme: ThemeChoice;
     onopen: () => void;
     onpick: (path: string) => void;
+    onchoosetheme: (choice: ThemeChoice) => void;
   } = $props();
 
   let expanded = $state(false);
   let recentExpanded = $state(false);
+  let themeExpanded = $state(false);
   let files: RecentFile[] = $state([]);
   let unavailable = $state(false);
 
@@ -31,9 +43,12 @@
   let button: HTMLButtonElement | undefined = $state();
   let menu: HTMLDivElement | undefined = $state();
   let recentItem: HTMLButtonElement | undefined = $state();
+  let themeItem: HTMLButtonElement | undefined = $state();
 
   function items(): HTMLElement[] {
-    return menu ? [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
+    return menu
+      ? [...menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')]
+      : [];
   }
 
   async function focusItem(index: number) {
@@ -44,12 +59,14 @@
   async function show() {
     expanded = true;
     recentExpanded = false;
+    themeExpanded = false;
     await focusItem(0);
   }
 
   function close(returnFocus: boolean) {
     expanded = false;
     recentExpanded = false;
+    themeExpanded = false;
     if (returnFocus) {
       button?.focus();
     }
@@ -84,6 +101,15 @@
     await showRecent();
   }
 
+  function toggleTheme() {
+    themeExpanded = !themeExpanded;
+  }
+
+  function chooseTheme(choice: ThemeChoice) {
+    close(true);
+    onchoosetheme(choice);
+  }
+
   function chooseOpen() {
     close(true);
     onopen();
@@ -97,7 +123,7 @@
   async function onkeydown(event: KeyboardEvent) {
     const all = items();
     const current = all.indexOf(document.activeElement as HTMLElement);
-    const inRecent = all[current]?.dataset.recent === "true";
+    const group = all[current]?.dataset.group;
     if (event.key === "Escape" || event.key === "Tab") {
       // The focused item is about to leave the DOM: give the focus back to
       // the button instead of letting Tab move on from a removed element.
@@ -113,10 +139,22 @@
       await focusItem(current + 1);
       return;
     }
-    if (event.key === "ArrowLeft" && inRecent) {
+    if (event.key === "ArrowRight" && document.activeElement === themeItem) {
+      event.preventDefault();
+      themeExpanded = true;
+      await focusItem(current + 1);
+      return;
+    }
+    if (event.key === "ArrowLeft" && group === "recent") {
       event.preventDefault();
       recentExpanded = false;
       recentItem?.focus();
+      return;
+    }
+    if (event.key === "ArrowLeft" && group === "theme") {
+      event.preventDefault();
+      themeExpanded = false;
+      themeItem?.focus();
       return;
     }
     const next = menuFocusAfter(event.key, current, all.length);
@@ -189,7 +227,7 @@
                 role="menuitem"
                 tabindex="-1"
                 class="item"
-                data-recent="true"
+                data-group="recent"
                 title={file.path}
                 onclick={() => pick(file.path)}
               >
@@ -197,6 +235,44 @@
               </button>
             {/each}
           {/if}
+        </div>
+      {/if}
+      <div class="separator" role="separator"></div>
+      <button
+        bind:this={themeItem}
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        class="item"
+        aria-expanded={themeExpanded}
+        onclick={toggleTheme}
+      >
+        <span>Theme</span>
+        <span class="hint">
+          {themeLabel(theme)}
+          <span class="chevron">
+            <Icon name={themeExpanded ? "chevron-down" : "chevron-right"} />
+          </span>
+        </span>
+      </button>
+      {#if themeExpanded}
+        <div class="recent" role="group" aria-label="Theme">
+          {#each THEME_CHOICES as choice (choice)}
+            <button
+              type="button"
+              role="menuitemradio"
+              tabindex="-1"
+              class="item choice"
+              data-group="theme"
+              aria-checked={choice === theme}
+              onclick={() => chooseTheme(choice)}
+            >
+              <span class="check">
+                {#if choice === theme}<Icon name="check" />{/if}
+              </span>
+              <span class="name">{themeLabel(choice)}</span>
+            </button>
+          {/each}
         </div>
       {/if}
     </div>
@@ -285,6 +361,29 @@
 
   .recent {
     padding-left: 0.75rem;
+  }
+
+  .separator {
+    height: 1px;
+    margin: 0.25rem 0;
+    background: var(--color-border);
+  }
+
+  .hint {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--color-faint);
+  }
+
+  .item.choice {
+    justify-content: flex-start;
+  }
+
+  .check {
+    display: grid;
+    width: 1rem;
+    color: var(--color-accent);
   }
 
   .name {

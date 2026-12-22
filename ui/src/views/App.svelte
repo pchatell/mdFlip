@@ -1,7 +1,8 @@
 <!-- Root view (docs/style-guide.md, "Interface"): the view header with the
      file name and the More options menu, then the document area, which
      scrolls under it and holds the reading column: an error banner and the
-     preview of the document with its links.
+     preview of the document with its links. It applies the theme the
+     reader chose (#34) to the root element.
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
@@ -9,10 +10,14 @@
     afterOpen,
     afterRecentOpen,
     anchorTarget,
+    DEFAULT_THEME,
     emptyScreen,
     headerFileName,
+    themeAttribute,
     type Screen,
+    type ThemeChoice,
   } from "../core";
+  import { onMount } from "svelte";
   import type { DocumentGateway } from "../gateways";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
 
@@ -22,6 +27,40 @@
   let opening = $state(false);
   /** Whether the document is scrolled: the header then shows its bottom border. */
   let scrolled = $state(false);
+  /** Set once the reader chooses, so a late saved value does not override it. */
+  let chosen = false;
+  let theme: ThemeChoice = $state(DEFAULT_THEME);
+
+  // The saved choice, read once at startup. Until it arrives the system
+  // theme applies, which is also the default.
+  onMount(() => {
+    void gateway.getTheme().then((saved) => {
+      if (!chosen) {
+        theme = saved;
+      }
+    });
+  });
+
+  // System removes the attribute: theme.css then follows the system (#33).
+  $effect(() => {
+    const attribute = themeAttribute(theme);
+    if (attribute === null) {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = attribute;
+    }
+  });
+
+  /** Applies a choice at once and keeps it; a failed save only costs the restart. */
+  async function chooseTheme(choice: ThemeChoice) {
+    chosen = true;
+    theme = choice;
+    try {
+      await gateway.setTheme(choice);
+    } catch (error) {
+      console.error("MdFlip: cannot save the theme", error);
+    }
+  }
 
   async function open() {
     opening = true;
@@ -95,7 +134,14 @@
 <header class="view-header" class:scrolled>
   <span class="file-name">{headerFileName(screen)}</span>
   <div class="actions">
-    <MoreOptionsMenu {gateway} disabled={opening} onopen={open} onpick={openRecent} />
+    <MoreOptionsMenu
+      {gateway}
+      disabled={opening}
+      {theme}
+      onopen={open}
+      onpick={openRecent}
+      onchoosetheme={chooseTheme}
+    />
   </div>
 </header>
 

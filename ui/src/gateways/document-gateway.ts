@@ -1,12 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  DEFAULT_THEME,
   toFollowResult,
   toOpenError,
   toRecentFiles,
+  toThemeChoice,
   type FollowResult,
   type OpenedDocument,
   type OpenResult,
   type RecentFile,
+  type ThemeChoice,
 } from "../core";
 
 /** Opens documents through the backend. */
@@ -22,12 +25,16 @@ export interface DocumentGateway {
    * a Markdown file replaces the document. Anchors stay in the view.
    */
   followLink(href: string): Promise<FollowResult>;
+  /** The theme the reader chose; System when none is saved or readable. */
+  getTheme(): Promise<ThemeChoice>;
+  /** Keeps the theme the reader chose. Rejects when it cannot be saved. */
+  setTheme(choice: ThemeChoice): Promise<void>;
 }
 
 /**
  * The real backend, through the `open_document` (ADR 0007),
- * `list_recent_files` and `open_recent_file` (ADR 0008) and `follow_link`
- * (ADR 0010) IPC commands.
+ * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
+ * (ADR 0010), and `get_theme` and `set_theme` (ADR 0011) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -62,5 +69,17 @@ export class TauriDocumentGateway implements DocumentGateway {
     } catch (error) {
       return { status: "failed", error: toOpenError(error) };
     }
+  }
+
+  async getTheme(): Promise<ThemeChoice> {
+    try {
+      return toThemeChoice(await invoke<unknown>("get_theme"));
+    } catch {
+      return DEFAULT_THEME;
+    }
+  }
+
+  async setTheme(choice: ThemeChoice): Promise<void> {
+    await invoke<null>("set_theme", { choice });
   }
 }

@@ -1,7 +1,7 @@
 @issue-34 @P2
 Feature: Choose the theme manually
 
-  @ac-34.1
+  @ui @ac-34.1
   Scenario Outline: Choose a theme
     When I choose the "<choice>" theme
     Then MdFlip uses <result>
@@ -12,7 +12,7 @@ Feature: Choose the theme manually
       | Dark   | the dark theme      |
       | System | the system theme    |
 
-  @ac-34.2
+  @ui @ac-34.2
   Scenario: The choice is remembered
     Given I have chosen the "Dark" theme
     When I restart MdFlip

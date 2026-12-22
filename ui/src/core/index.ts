@@ -6,3 +6,4 @@ export * from "./document";
 export * from "./recent-files";
 export * from "./links";
 export * from "./view-header";
+export * from "./theme";
