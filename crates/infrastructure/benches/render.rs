@@ -4,7 +4,7 @@
 //! `cargo bench -p mdflip-infrastructure --bench render`.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use mdflip_application::MarkdownRenderer as _;
+use mdflip_application::{MarkdownRenderer as _, PreviewImage};
 use mdflip_infrastructure::ComrakRenderer;
 use std::fmt::Write as _;
 use std::hint::black_box;
@@ -34,7 +34,7 @@ fn render_5000_lines(c: &mut Criterion) {
     let text = document();
     assert_eq!(text.lines().count(), 5_000);
     c.bench_function("render 5,000 lines", |b| {
-        b.iter(|| ComrakRenderer.render(black_box(&text)));
+        b.iter(|| ComrakRenderer.render(black_box(&text), &|_| PreviewImage::Remote));
     });
 }
 

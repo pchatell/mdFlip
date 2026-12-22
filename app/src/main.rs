@@ -84,6 +84,20 @@ mod tests {
     }
 
     #[test]
+    fn images_come_from_the_app_inlined_data_or_https_only() {
+        // Decision #77 (ADR 0012): local images are inlined as `data:` URLs
+        // by the backend, remote ones load over HTTPS only.
+        let config = read_json("tauri.conf.json");
+        let csp = config["app"]["security"]["csp"].as_str().expect("a CSP is set");
+        let img_src = csp
+            .split(';')
+            .map(str::trim)
+            .find(|directive| directive.starts_with("img-src "))
+            .expect("an img-src directive");
+        assert_eq!(img_src, "img-src 'self' data: https:");
+    }
+
+    #[test]
     fn the_installers_are_a_deb_and_an_msi() {
         let config = read_json("tauri.conf.json");
         assert_eq!(config["bundle"]["active"], true);

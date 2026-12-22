@@ -1,4 +1,4 @@
-# 12. Render GFM extensions with an inert task checkbox in the sanitizer
+# 13. Render GFM extensions with an inert task checkbox in the sanitizer
 
 - Status: accepted
 - Date: 2026-12-22

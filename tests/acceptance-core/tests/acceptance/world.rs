@@ -61,7 +61,7 @@ pub struct FilesState {
     pub recent: Option<Vec<String>>,
 }
 
-/// State of the `preview` epic scenarios (issues #18 and #22).
+/// State of the `preview` epic scenarios (issues #18, #21 and #22).
 #[derive(Debug, Default)]
 pub struct PreviewState {
     /// Result of the last open: the HTML shown, or the failure message.
@@ -72,6 +72,10 @@ pub struct PreviewState {
     pub clicked: Option<String>,
     /// Result of the last link followed: `Err` the failure message.
     pub followed: Option<Result<(), String>>,
+    /// The `src` of the image the document references (issue #21).
+    pub image_src: Option<String>,
+    /// The bytes of the image file written next to the document.
+    pub image_bytes: Option<Vec<u8>>,
 }
 
 impl AcceptanceWorld {
