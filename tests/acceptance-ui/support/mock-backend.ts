@@ -19,9 +19,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * scripted: the next `open_document` picks the file set by `choose`. The
  * recent files follow the backend rules of ADR 0008: newest first, and a
  * missing file leaves the list when it is reopened. Every open follows
- * ADR 0013: a file gets a tab with a new id, or the id of its tab when it
+ * ADR 0014: a file gets a tab with a new id, or the id of its tab when it
  * is already open, and `show_document` displays a tab. Links follow
- * ADR 0010 and ADR 0013: `http(s)` and `mailto` go to a recorded browser,
+ * ADR 0010 and ADR 0014: `http(s)` and `mailto` go to a recorded browser,
  * a Markdown file next to the document the link was clicked in opens in a
  * tab, anything else is ignored. The theme
  * follows ADR 0011: System until one is chosen, kept across page reloads
@@ -44,6 +44,8 @@ export class MockBackend {
   readonly followed: string[] = [];
   /** Every URL handed to the system browser, in order. */
   readonly browser: string[] = [];
+  /** Every command the UI invoked, in order. */
+  readonly commands: string[] = [];
 
   constructor(private readonly page: Page) {}
 
@@ -72,6 +74,7 @@ export class MockBackend {
   }
 
   private invoke(command: string, args: unknown): Reply {
+    this.commands.push(command);
     switch (command) {
       case "open_document":
         return this.openDocument();
@@ -154,6 +157,11 @@ export class MockBackend {
 
   addFile(name: string, file: MockFile): void {
     this.files.set(name, file);
+  }
+
+  /** What the backend holds for `name`, if anything. */
+  file(name: string): MockFile | undefined {
+    return this.files.get(name);
   }
 
   /** Whether `addFile` was called for `name`. */

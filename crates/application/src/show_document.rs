@@ -1,4 +1,4 @@
-//! Use case: display the document of a tab (ADR 0013).
+//! Use case: display the document of a tab (ADR 0014).
 
 use crate::{Session, ShownDocument};
 use mdflip_domain::DocumentId;

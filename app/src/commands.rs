@@ -1,7 +1,7 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0013). Images are inlined in
+//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014). Images are inlined in
 //! the `html` field of the open payloads, whose shape is unchanged (#77,
 //! ADR 0012).
 //! Payloads are camelCase JSON.

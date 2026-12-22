@@ -1,5 +1,5 @@
 /**
- * The tabs of the open documents (docs/style-guide.md, "Tabs"; ADR 0013):
+ * The tabs of the open documents (docs/style-guide.md, "Tabs"; ADR 0014):
  * when the tab bar shows, which tab the keyboard moves to, the label of
  * each tab, and the reading position each tab keeps.
  */

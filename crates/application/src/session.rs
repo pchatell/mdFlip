@@ -1,5 +1,5 @@
 //! The state of the window: the documents open in tabs and the one
-//! displayed (ADR 0013).
+//! displayed (ADR 0014).
 
 use crate::{ChosenDocument, ShownDocument};
 use mdflip_domain::{Document, DocumentId, OpenDocuments, Opened, window_title};

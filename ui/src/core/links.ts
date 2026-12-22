@@ -1,7 +1,7 @@
 /**
  * Links in the preview: which ones the view handles itself (anchors), and
  * the screen after the backend followed one. Payloads follow the
- * `follow_link` IPC contract (ADR 0010, ADR 0013).
+ * `follow_link` IPC contract (ADR 0010, ADR 0014).
  */
 import {
   afterOpen,
