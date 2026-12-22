@@ -1,7 +1,8 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010) and #90 (ADR 0011).
+//! #78 (ADR 0010) and #90 (ADR 0011). Images are inlined in the `html`
+//! field of the open payloads, whose shape is unchanged (#77, ADR 0012).
 //! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
@@ -12,7 +13,7 @@ use mdflip_application::{
     RenderedHtml, Session, SettingsError, SettingsStore,
 };
 use mdflip_domain::{Document, DocumentError, Settings, ThemeChoice};
-use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
+use mdflip_infrastructure::{ComrakRenderer, StdFileStore, StdImageStore};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -348,9 +349,9 @@ fn show(
     opened
 }
 
-/// The preview of a document read from disk.
+/// The preview of a document read from disk, its local images inlined.
 fn render(chosen: &ChosenDocument) -> RenderedHtml {
-    RenderPreview::new(&ComrakRenderer).execute(chosen.document())
+    RenderPreview::new(&ComrakRenderer, &StdImageStore).execute(chosen.document())
 }
 
 /// Records an opened file in the recent files. A failure only costs the
@@ -518,6 +519,25 @@ mod tests {
             Ok(FollowedLink::External { error: None })
         );
         assert_eq!(*browser.0.borrow(), ["https://example.com"]);
+    }
+
+    #[test]
+    fn an_opened_document_shows_its_images() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        let guide = dir.path().join("guide.md");
+        fs::create_dir(dir.path().join("img")).unwrap();
+        fs::write(dir.path().join("img/logo.png"), b"foo").unwrap();
+        fs::write(&guide, "![logo](img/logo.png) ![gone](missing.png)").unwrap();
+        record(&store, &guide);
+        let chosen = read_recent(&store, &guide).unwrap();
+        assert_eq!(
+            render(&chosen).as_str(),
+            concat!(
+                "<p><img src=\"data:image/png;base64,Zm9v\" alt=\"logo\"> ",
+                "<span class=\"image-placeholder\">gone</span></p>\n"
+            )
+        );
     }
 
     #[test]
