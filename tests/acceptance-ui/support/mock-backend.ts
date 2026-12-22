@@ -19,9 +19,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * scripted: the next `open_document` picks the file set by `choose`. The
  * recent files follow the backend rules of ADR 0008: newest first, and a
  * missing file leaves the list when it is reopened. Every open follows
- * ADR 0012: a file gets a tab with a new id, or the id of its tab when it
+ * ADR 0013: a file gets a tab with a new id, or the id of its tab when it
  * is already open, and `show_document` displays a tab. Links follow
- * ADR 0010 and ADR 0012: `http(s)` and `mailto` go to a recorded browser,
+ * ADR 0010 and ADR 0013: `http(s)` and `mailto` go to a recorded browser,
  * a Markdown file next to the document the link was clicked in opens in a
  * tab, anything else is ignored. The theme
  * follows ADR 0011: System until one is chosen, kept across page reloads

@@ -1,4 +1,4 @@
-//! The documents open in the window, one tab each (ADR 0012): their order,
+//! The documents open in the window, one tab each (ADR 0013): their order,
 //! which one is displayed, and the rule that a file is open at most once.
 
 use crate::Document;

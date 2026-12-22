@@ -1,4 +1,4 @@
-# 12. One window with tabs, single instance
+# 13. One window with tabs, single instance
 
 - Status: accepted
 - Date: 2026-12-22

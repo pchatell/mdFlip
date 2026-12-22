@@ -2,7 +2,7 @@
  * The document screen: the documents open in tabs, the one displayed after
  * opening a file, and the message shown when a file cannot be opened.
  * Payloads follow the `open_document` IPC contract (ADR 0007, ADR 0009,
- * ADR 0012).
+ * ADR 0013).
  */
 
 /** A document the backend opened. */

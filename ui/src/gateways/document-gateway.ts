@@ -40,7 +40,7 @@ export interface DocumentGateway {
  * The real backend, through the `open_document` (ADR 0007),
  * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
  * (ADR 0010), `get_theme` and `set_theme` (ADR 0011), and `show_document`
- * (ADR 0012) IPC commands.
+ * (ADR 0013) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {

@@ -43,7 +43,7 @@ impl LinkTarget {
 
 /// The scheme of `href`, if it starts with one (`scheme:` before any `/`,
 /// `?` or `#`).
-fn scheme(href: &str) -> Option<&str> {
+pub(crate) fn scheme(href: &str) -> Option<&str> {
     let end = href.find([':', '/', '?', '#'])?;
     let scheme = &href[..end];
     let valid = href[end..].starts_with(':')
@@ -98,7 +98,7 @@ fn is_markdown(path: &Path) -> bool {
 
 /// Decodes `%XX` escapes. A `%` not followed by two hex digits stays as it
 /// is. `None` when the result is not UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut i = 0;

@@ -48,11 +48,43 @@ impl RenderedHtml {
     }
 }
 
+/// How the preview shows one image of a document, decided by
+/// [`RenderPreview`](crate::RenderPreview) from its `src`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewImage {
+    /// An `http(s)` image: its `src` is kept, the webview loads it.
+    Remote,
+    /// A local image read from disk: its `src` becomes this `data:` URL.
+    Inline(String),
+    /// A missing, unreadable, unsupported or too large image: a placeholder
+    /// showing its alt text takes its place.
+    Placeholder,
+}
+
 /// Turns Markdown into HTML for the preview.
 pub trait MarkdownRenderer {
     /// The HTML of `markdown`, with every script and dangerous attribute
-    /// removed. Never fails: an empty text gives empty HTML.
-    fn render(&self, markdown: &str) -> RenderedHtml;
+    /// removed. Each image is shown as `images` says for its `src`. Never
+    /// fails: an empty text gives empty HTML.
+    fn render(&self, markdown: &str, images: &dyn Fn(&str) -> PreviewImage) -> RenderedHtml;
+}
+
+/// Reads the image files a document shows.
+pub trait ImageStore {
+    /// The bytes of the file, when it holds `max_bytes` at most.
+    ///
+    /// # Errors
+    ///
+    /// [`ImageError`] when the file is missing, unreadable or too large.
+    fn read(&self, path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImageError>;
+}
+
+/// Why an image file could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageError {
+    NotFound,
+    CannotRead,
+    TooLarge,
 }
 
 /// Hands a URL to the system: the default browser for `http(s)`, the mail

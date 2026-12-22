@@ -1,7 +1,9 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0012).
+//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0013). Images are inlined in
+//! the `html` field of the open payloads, whose shape is unchanged (#77,
+//! ADR 0012).
 //! Payloads are camelCase JSON.
 
 use crate::dialog::DialogPicker;
@@ -12,7 +14,7 @@ use mdflip_application::{
     RenderedHtml, Session, SettingsError, SettingsStore, ShowDocument,
 };
 use mdflip_domain::{Document, DocumentError, DocumentId, Settings, ThemeChoice};
-use mdflip_infrastructure::{ComrakRenderer, StdFileStore};
+use mdflip_infrastructure::{ComrakRenderer, StdFileStore, StdImageStore};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -384,9 +386,9 @@ fn show(
     shown.unwrap_or_else(|open| OpenedDocument::new(id, &open, render(&open)))
 }
 
-/// The preview of a document.
+/// The preview of a document read from disk, its local images inlined.
 fn render(document: &Document) -> RenderedHtml {
-    RenderPreview::new(&ComrakRenderer).execute(document)
+    RenderPreview::new(&ComrakRenderer, &StdImageStore).execute(document)
 }
 
 /// Records an opened file in the recent files. A failure only costs the
@@ -589,6 +591,25 @@ mod tests {
     fn read_recent_or_record(store: &JsonSettingsStore, path: &Path) -> ChosenDocument {
         record(store, path);
         read_recent(store, path).unwrap()
+    }
+
+    #[test]
+    fn an_opened_document_shows_its_images() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        let guide = dir.path().join("guide.md");
+        fs::create_dir(dir.path().join("img")).unwrap();
+        fs::write(dir.path().join("img/logo.png"), b"foo").unwrap();
+        fs::write(&guide, "![logo](img/logo.png) ![gone](missing.png)").unwrap();
+        record(&store, &guide);
+        let chosen = read_recent(&store, &guide).unwrap();
+        assert_eq!(
+            render(chosen.document()).as_str(),
+            concat!(
+                "<p><img src=\"data:image/png;base64,Zm9v\" alt=\"logo\"> ",
+                "<span class=\"image-placeholder\">gone</span></p>\n"
+            )
+        );
     }
 
     #[test]

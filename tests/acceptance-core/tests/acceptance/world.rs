@@ -62,7 +62,7 @@ pub struct FilesState {
     pub recent: Option<Vec<String>>,
 }
 
-/// State of the `preview` epic scenarios (issues #18 and #22), and of
+/// State of the `preview` epic scenarios (issues #18, #21 and #22), and of
 /// following a link to a new tab (issue #91).
 #[derive(Debug, Default)]
 pub struct PreviewState {
@@ -76,6 +76,10 @@ pub struct PreviewState {
     pub followed: Option<Result<(), String>>,
     /// The tab the last link was clicked in, and how many tabs were open.
     pub source: Option<(DocumentId, usize)>,
+    /// The `src` of the image the document references (issue #21).
+    pub image_src: Option<String>,
+    /// The bytes of the image file written next to the document.
+    pub image_bytes: Option<Vec<u8>>,
 }
 
 impl AcceptanceWorld {
