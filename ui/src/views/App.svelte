@@ -3,13 +3,15 @@
      options menu, then the document area, which scrolls under it and holds
      the reading column: an error banner and the preview of the displayed
      document with its links. Each tab keeps its reading position; Ctrl+Tab
-     and Ctrl+Shift+Tab move between tabs. It applies the theme the reader
-     chose (#34) to the root element.
+     and Ctrl+Shift+Tab move between tabs. A file the system opens (command
+     line, double-click, "Open with") gets a tab too (#12). It applies the
+     theme the reader chose (#34) to the root element.
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
     adjacentTab,
     afterFollow,
+    afterLaunch,
     afterOpen,
     afterRecentOpen,
     afterShow,
@@ -54,6 +56,13 @@
       if (!chosen) {
         theme = saved;
       }
+    });
+  });
+
+  // Files the system opens, the one MdFlip was started with first (#12).
+  onMount(() => {
+    void gateway.watchLaunches((result) => {
+      void display(afterLaunch(screen, result));
     });
   });
 

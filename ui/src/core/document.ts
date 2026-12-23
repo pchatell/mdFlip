@@ -89,6 +89,29 @@ export function errorMessage(error: OpenError): string {
   }
 }
 
+/**
+ * The sentence shown for a file named by a link or a launch: a missing one
+ * "was not found", any other failure reads as a failed open.
+ */
+export function notFoundMessage(error: OpenError): string {
+  if (error.kind === "NotFound" && error.fileName) {
+    return `The file "${error.fileName}" was not found.`;
+  }
+  return errorMessage(error);
+}
+
+/** Whether `value` is an open payload of the backend. */
+export function isOpenedDocument(value: unknown): value is OpenedDocument {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const fields = value as Record<string, unknown>;
+  return (
+    Number.isInteger(fields.id) &&
+    ["path", "fileName", "content", "html"].every((key) => typeof fields[key] === "string")
+  );
+}
+
 const kinds: readonly string[] = ["NotFound", "CannotRead", "NotUtf8"] satisfies OpenErrorKind[];
 
 /**
