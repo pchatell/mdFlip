@@ -5,7 +5,8 @@
  */
 import {
   afterOpen,
-  errorMessage,
+  isOpenedDocument,
+  notFoundMessage,
   type OpenedDocument,
   type OpenError,
   type Screen,
@@ -60,17 +61,6 @@ export function toFollowResult(value: unknown): FollowResult {
   return { status: "ignored" };
 }
 
-function isOpenedDocument(value: unknown): value is OpenedDocument {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const fields = value as Record<string, unknown>;
-  return (
-    Number.isInteger(fields.id) &&
-    ["path", "fileName", "content", "html"].every((key) => typeof fields[key] === "string")
-  );
-}
-
 /**
  * The screen after following a link. A linked document opens in a new tab,
  * or its tab is displayed when it is already open; a missing one says it was not found; a URL handed to the
@@ -84,13 +74,6 @@ export function afterFollow(screen: Screen, result: FollowResult): Screen {
     case "opened":
       return afterOpen(screen, result);
     case "failed":
-      return { ...screen, error: linkErrorMessage(result.error) };
+      return { ...screen, error: notFoundMessage(result.error) };
   }
-}
-
-function linkErrorMessage(error: OpenError): string {
-  if (error.kind === "NotFound" && error.fileName) {
-    return `The file "${error.fileName}" was not found.`;
-  }
-  return errorMessage(error);
 }

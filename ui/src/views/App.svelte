@@ -4,14 +4,16 @@
      the reading column: an error banner and the preview of the displayed
      document with its links, or "No file is open" when none is. Each tab
      keeps its reading position; Ctrl+Tab and Ctrl+Shift+Tab move between
-     tabs, Ctrl+W closes the displayed one (#92). It applies the theme the
-     reader chose (#34) to the root element.
+     tabs, Ctrl+W closes the displayed one (#92). A file the system opens
+     (command line, double-click, "Open with") gets a tab too (#12). It
+     applies the theme the reader chose (#34) to the root element.
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
     adjacentTab,
     afterClose,
     afterFollow,
+    afterLaunch,
     afterOpen,
     afterRecentOpen,
     afterShow,
@@ -58,6 +60,13 @@
       if (!chosen) {
         theme = saved;
       }
+    });
+  });
+
+  // Files the system opens, the one MdFlip was started with first (#12).
+  onMount(() => {
+    void gateway.watchLaunches((result) => {
+      void display(afterLaunch(screen, result));
     });
   });
 

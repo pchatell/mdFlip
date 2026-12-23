@@ -1,7 +1,7 @@
 //! Links in a document: where a link of the preview leads, and how a
 //! relative target is found on disk (ADR 0010).
 
-use crate::MARKDOWN_FILTER;
+use crate::document::is_markdown;
 use std::path::{Component, Path, PathBuf};
 
 /// The URL schemes that leave the app for the system browser or mail client.
@@ -82,18 +82,6 @@ fn relative_document(href: &str) -> LinkTarget {
         return LinkTarget::Ignored;
     }
     LinkTarget::Document(path)
-}
-
-/// Whether the file has a Markdown extension (`.md`, `.markdown`, any case).
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            MARKDOWN_FILTER
-                .extensions
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(extension))
-        })
 }
 
 /// Decodes `%XX` escapes. A `%` not followed by two hex digits stays as it

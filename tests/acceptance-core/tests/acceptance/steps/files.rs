@@ -3,6 +3,8 @@
 //!
 //! - "Open a Markdown file from disk" (issue #9).
 //! - "Reopen a recent file" (issue #16).
+//! - "Open a Markdown file from the system" (issue #12): the launch
+//!   arguments the system passes.
 
 // cucumber hands captured parameters over by value.
 #![allow(clippy::needless_pass_by_value)]
@@ -10,7 +12,7 @@
 use crate::world::AcceptanceWorld;
 use acceptance_core::ScriptedPicker;
 use cucumber::{given, then, when};
-use mdflip_application::{ListRecentFiles, OpenDocument, RecordRecentFile};
+use mdflip_application::{ListRecentFiles, OpenDocument, OpenFromLaunch, RecordRecentFile};
 use mdflip_domain::file_name;
 use mdflip_infrastructure::{JsonSettingsStore, StdFileStore};
 use std::fs;
@@ -167,4 +169,34 @@ fn most_recent(world: &mut AcceptanceWorld, count: usize) {
     let expected: Vec<String> = world.files.opened.iter().rev().take(count).cloned().collect();
     assert_eq!(expected.len(), count, "fewer files were opened");
     assert_eq!(recent(world), expected);
+}
+
+// "Open a Markdown file from the system" (issue #12). "Open with" and a
+// double-click launch MdFlip with the absolute path of the file, from a
+// working directory of the system's choosing.
+
+#[when(expr = "I open {string} with MdFlip from my file explorer")]
+fn open_with(world: &mut AcceptanceWorld, name: String) {
+    write_file(world, &name);
+    let path = world.dir.path().join(&name);
+    let elsewhere = world.dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let files = &mut world.files;
+    files.outcome = Some(
+        OpenFromLaunch::new(&StdFileStore)
+            .execute([path.as_os_str()], &elsewhere)
+            .expect("the launch names a Markdown file")
+            .map(|chosen| chosen.show(&mut files.session).new_tab)
+            .map_err(|failure| failure.to_string()),
+    );
+}
+
+#[then(expr = "MdFlip opens {string} and displays its content")]
+fn launch_displays(world: &mut AcceptanceWorld, name: String) {
+    let files = &world.files;
+    assert_eq!(files.outcome, Some(Ok(true)), "the file was not opened in a tab");
+    let document = files.session.current().expect("a document is displayed");
+    assert_eq!(document.file_name(), name);
+    assert_eq!(document.content(), content_of(&name));
+    assert_eq!(files.session.window_title(), format!("{name} - MdFlip"));
 }
