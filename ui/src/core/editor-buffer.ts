@@ -11,15 +11,17 @@ export interface EditorBuffer {
 }
 
 /**
- * The number of lines of `text`, counted as the editor counts them: an
- * empty text is one line, and a trailing line break starts a last, empty
- * line. `\r\n`, `\r` and `\n` each end a line.
+ * A buffer whose text is built only when read, at most once. A keystroke
+ * then costs no copy of the whole document: the editor knows its line count
+ * already, and the text is needed only by whoever reads it (a save, a test).
  */
-export function lineCount(text: string): number {
-  return text.split(/\r\n|\r|\n/).length;
-}
-
-/** The buffer for a text. */
-export function toEditorBuffer(text: string): EditorBuffer {
-  return { text, lineCount: lineCount(text) };
+export function lazyEditorBuffer(lineCount: number, read: () => string): EditorBuffer {
+  let text: string | undefined;
+  return {
+    lineCount,
+    get text() {
+      text ??= read();
+      return text;
+    },
+  };
 }

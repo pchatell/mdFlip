@@ -4,7 +4,7 @@
      The mode switch that shows it comes with #27. -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import { toEditorBuffer, type EditorBuffer } from "../core";
+  import { lazyEditorBuffer, type EditorBuffer } from "../core";
 
   let {
     content,
@@ -25,7 +25,9 @@
       if (destroyed) {
         return;
       }
-      const view = createEditor(host, content, (text) => onChange?.(toEditorBuffer(text)));
+      const view = createEditor(host, content, (doc) =>
+        onChange?.(lazyEditorBuffer(doc.lines, () => doc.toString())),
+      );
       destroy = () => view.destroy();
     });
     return () => {

@@ -10,7 +10,7 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import "./editor.css";
@@ -31,11 +31,16 @@ const markdownClasses = HighlightStyle.define([
   { tag: tags.processingInstruction, class: "md-mark" },
 ]);
 
-/** An editor in `parent`, holding `content`. */
+/**
+ * An editor in `parent`, holding `content`. `onChange` gets the document
+ * after each change; a CodeMirror `Text` is a tree, so reading its `lines`
+ * is cheap, and `toString()` copies the whole document: call it only when
+ * the text is needed.
+ */
 export function createEditor(
   parent: HTMLElement,
   content: string,
-  onChange: (text: string) => void,
+  onChange: (doc: Text) => void,
 ): EditorView {
   return new EditorView({
     parent,
@@ -56,7 +61,7 @@ export function createEditor(
         EditorView.contentAttributes.of({ "aria-label": "Markdown source" }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            onChange(update.state.doc.toString());
+            onChange(update.state.doc);
           }
         }),
       ],
