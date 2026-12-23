@@ -1,11 +1,14 @@
 /**
- * The document screen: what is displayed after opening a file, and the
- * message shown when a file cannot be opened. Payloads follow the
- * `open_document` IPC contract (ADR 0007, ADR 0009).
+ * The document screen: the documents open in tabs, the one displayed after
+ * opening a file, and the message shown when a file cannot be opened.
+ * Payloads follow the `open_document` IPC contract (ADR 0007, ADR 0009,
+ * ADR 0014).
  */
 
 /** A document the backend opened. */
 export interface OpenedDocument {
+  /** Names its tab; a file already open comes back with the id of its tab. */
+  id: number;
   path: string;
   fileName: string;
   content: string;
@@ -32,25 +35,45 @@ export type OpenResult =
 
 /** What the window shows. */
 export interface Screen {
-  document: OpenedDocument | null;
+  /** The open documents, one tab each, in the order they were opened. */
+  documents: readonly OpenedDocument[];
+  /** The id of the document displayed, `null` while none is open. */
+  displayed: number | null;
   error: string | null;
 }
 
-export const emptyScreen: Screen = { document: null, error: null };
+export const emptyScreen: Screen = { documents: [], displayed: null, error: null };
+
+/** The document displayed, if any. */
+export function displayedDocument(screen: Screen): OpenedDocument | null {
+  return screen.documents.find((document) => document.id === screen.displayed) ?? null;
+}
 
 /**
- * The screen after an attempt to open a file. A cancelled dialog changes
- * nothing; a failure shows a message and keeps the displayed document.
+ * The screen after an attempt to open a file. An opened document gets a
+ * new tab, or its tab is displayed when it is already open; a cancelled
+ * dialog changes nothing; a failure shows a message and keeps the
+ * displayed document.
  */
 export function afterOpen(screen: Screen, result: OpenResult): Screen {
   switch (result.status) {
     case "opened":
-      return { document: result.document, error: null };
+      return { ...withDocument(screen, result.document), error: null };
     case "cancelled":
       return screen;
     case "failed":
-      return { document: screen.document, error: errorMessage(result.error) };
+      return { ...screen, error: errorMessage(result.error) };
   }
+}
+
+/** Displays `document`, in a new tab unless its id already has one. */
+function withDocument(screen: Screen, document: OpenedDocument): Screen {
+  const open = screen.documents.some((known) => known.id === document.id);
+  return {
+    ...screen,
+    documents: open ? screen.documents : [...screen.documents, document],
+    displayed: document.id,
+  };
 }
 
 /** The sentence shown to the user for a failed open. */

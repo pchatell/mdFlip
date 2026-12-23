@@ -1,21 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { afterOpen, emptyScreen, errorMessage, toOpenError, type Screen } from "./document";
+import {
+  afterOpen,
+  displayedDocument,
+  emptyScreen,
+  errorMessage,
+  toOpenError,
+  type Screen,
+} from "./document";
 
 const notes = {
+  id: 1,
   path: "/docs/notes.md",
   fileName: "notes.md",
   content: "# Notes",
   html: "<h1>Notes</h1>\n",
 };
-const showingNotes: Screen = { document: notes, error: null };
+const showingNotes: Screen = { documents: [notes], displayed: notes.id, error: null };
 
 describe("afterOpen", () => {
   it("shows an opened document and clears any error", () => {
     const screen = afterOpen(
-      { document: null, error: "old" },
+      { ...emptyScreen, error: "old" },
       { status: "opened", document: notes },
     );
-    expect(screen).toEqual({ document: notes, error: null });
+    expect(screen).toEqual({ documents: [notes], displayed: notes.id, error: null });
+    expect(displayedDocument(screen)).toBe(notes);
   });
 
   it("changes nothing when the dialog is cancelled", () => {
@@ -27,11 +36,12 @@ describe("afterOpen", () => {
       status: "failed",
       error: { kind: "CannotRead", fileName: "locked.md" },
     });
-    expect(screen).toEqual({ document: notes, error: 'The file "locked.md" cannot be read.' });
+    expect(screen).toEqual({ ...showingNotes, error: 'The file "locked.md" cannot be read.' });
   });
 
   it("starts empty", () => {
-    expect(emptyScreen).toEqual({ document: null, error: null });
+    expect(emptyScreen).toEqual({ documents: [], displayed: null, error: null });
+    expect(displayedDocument(emptyScreen)).toBeNull();
   });
 });
 

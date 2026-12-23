@@ -3,18 +3,20 @@ import type { Screen } from "./document";
 import { afterFollow, anchorTarget, HEADING_ID_PREFIX, toFollowResult } from "./links";
 
 const notes = {
+  id: 1,
   path: "/docs/notes.md",
   fileName: "notes.md",
   content: "# Notes",
   html: '<h1 id="user-content-notes">Notes</h1>\n',
 };
 const other = {
+  id: 2,
   path: "/docs/other.md",
   fileName: "other.md",
   content: "# Other",
   html: '<h1 id="user-content-other">Other</h1>\n',
 };
-const showingNotes: Screen = { document: notes, error: null };
+const showingNotes: Screen = { documents: [notes], displayed: notes.id, error: null };
 
 describe("anchorTarget", () => {
   it.each([
@@ -55,16 +57,26 @@ describe("toFollowResult", () => {
     [{ kind: "other" }],
     [{ kind: "document" }],
     [{ kind: "document", document: { path: "/a.md" } }],
+    [{ kind: "document", document: { ...other, id: "2" } }],
+    [{ kind: "document", document: { ...other, id: undefined } }],
   ])("reads %j as an ignored link", (value) => {
     expect(toFollowResult(value)).toEqual({ status: "ignored" });
   });
 });
 
 describe("afterFollow", () => {
-  it("shows the linked document and clears any error", () => {
+  it("opens the linked document in a new tab, keeps the source tab and clears any error", () => {
     expect(
-      afterFollow({ document: notes, error: "old" }, { status: "opened", document: other }),
-    ).toEqual({ document: other, error: null });
+      afterFollow({ ...showingNotes, error: "old" }, { status: "opened", document: other }),
+    ).toEqual({ documents: [notes, other], displayed: other.id, error: null });
+  });
+
+  it("displays the tab of a linked document already open", () => {
+    const both: Screen = { documents: [notes, other], displayed: other.id, error: null };
+    expect(afterFollow(both, { status: "opened", document: notes })).toEqual({
+      ...both,
+      displayed: notes.id,
+    });
   });
 
   it("changes nothing for a link handed to the browser or ignored", () => {
@@ -78,7 +90,7 @@ describe("afterFollow", () => {
         status: "failed",
         error: { kind: "NotFound", fileName: "missing.md" },
       }),
-    ).toEqual({ document: notes, error: 'The file "missing.md" was not found.' });
+    ).toEqual({ ...showingNotes, error: 'The file "missing.md" was not found.' });
   });
 
   it("explains any other failure like an open", () => {

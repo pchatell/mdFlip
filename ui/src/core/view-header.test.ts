@@ -4,16 +4,18 @@ import { headerFileName, menuFocusAfter } from "./view-header";
 
 describe("headerFileName", () => {
   it("shows the name of the open file", () => {
-    const screen: Screen = {
-      document: { path: "/docs/notes.md", fileName: "notes.md", content: "", html: "" },
-      error: null,
-    };
+    const notes = { id: 1, path: "/docs/notes.md", fileName: "notes.md", content: "", html: "" };
+    const todo = { id: 2, path: "/docs/todo.md", fileName: "todo.md", content: "", html: "" };
+    const screen: Screen = { documents: [notes, todo], displayed: notes.id, error: null };
     expect(headerFileName(screen)).toBe("notes.md");
+    expect(headerFileName({ ...screen, displayed: todo.id })).toBe("todo.md");
   });
 
   it("shows nothing while no file is open", () => {
     expect(headerFileName(emptyScreen)).toBe("");
-    expect(headerFileName({ document: null, error: "The file cannot be read." })).toBe("");
+    expect(
+      headerFileName({ documents: [], displayed: null, error: "The file cannot be read." }),
+    ).toBe("");
   });
 });
 

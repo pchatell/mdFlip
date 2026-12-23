@@ -1,7 +1,7 @@
 //! Use case: open a Markdown file chosen by the user.
 
 use crate::{FilePicker, FileStore, Session};
-use mdflip_domain::{Document, DocumentError, MARKDOWN_FILTER, file_name};
+use mdflip_domain::{Document, DocumentError, DocumentId, MARKDOWN_FILTER, file_name};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -28,28 +28,63 @@ impl fmt::Display for OpenFailure {
 
 impl std::error::Error for OpenFailure {}
 
-/// A document read by [`OpenDocument::choose_and_read`], not yet displayed.
+/// A document read from disk, not yet displayed: by
+/// [`OpenDocument::choose_and_read`], [`crate::OpenRecentFile`] or
+/// [`crate::FollowLink`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChosenDocument(Document);
+pub struct ChosenDocument {
+    /// The canonical path of the file, which tells whether it is already
+    /// open under another spelling (`./`, `..`, a symbolic link).
+    key: PathBuf,
+    document: Document,
+}
 
 impl ChosenDocument {
-    pub(crate) fn new(document: Document) -> Self {
-        Self(document)
+    pub(crate) fn new(key: PathBuf, document: Document) -> Self {
+        Self { key, document }
+    }
+
+    /// Reads the file at `path` through `store`.
+    pub(crate) fn read(store: &(impl FileStore + ?Sized), path: PathBuf) -> Result<Self, OpenFailure> {
+        match store.read_to_string(&path) {
+            Ok(content) => Ok(Self::new(
+                store.canonical_path(&path),
+                Document::new(path, content),
+            )),
+            Err(error) => Err(OpenFailure { path, error }),
+        }
     }
 
     /// The document read, to render it before it is displayed.
     #[must_use]
     pub fn document(&self) -> &Document {
-        &self.0
+        &self.document
     }
 
-    /// Displays the document; returns it as now displayed.
-    pub fn show(self, session: &mut Session) -> &Document {
-        session.show(self.0)
+    /// Displays the document in a new tab, or the tab of its file when it
+    /// is already open; returns the tab now displayed.
+    pub fn show(self, session: &mut Session) -> ShownDocument<'_> {
+        session.open(self)
+    }
+
+    pub(crate) fn into_parts(self) -> (PathBuf, Document) {
+        (self.key, self.document)
     }
 }
 
-/// Asks the user for a Markdown file, reads it and displays it.
+/// The tab displayed after an open: its id and the document it holds. When
+/// the file was already open, that is the document of its tab, not the
+/// one just read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownDocument<'s> {
+    pub id: DocumentId,
+    pub document: &'s Document,
+    /// Whether the document got a new tab; `false` when its tab was
+    /// already open.
+    pub new_tab: bool,
+}
+
+/// Asks the user for a Markdown file, reads it and displays it in a tab.
 ///
 /// A failed read leaves the displayed document as it was.
 pub struct OpenDocument<'a, P: ?Sized, S: ?Sized> {
@@ -63,20 +98,20 @@ impl<'a, P: FilePicker + ?Sized, S: FileStore + ?Sized> OpenDocument<'a, P, S> {
         Self { picker, store }
     }
 
-    /// Returns the document now displayed, or `None` when the user cancels
-    /// the dialog (the session is then unchanged).
+    /// Returns the tab now displayed, or `None` when the user cancels the
+    /// dialog (the session is then unchanged).
     ///
     /// # Errors
     ///
     /// [`OpenFailure`] when the chosen file cannot be read; the session is
     /// then unchanged.
-    pub fn execute<'s>(&self, session: &'s mut Session) -> Result<Option<&'s Document>, OpenFailure> {
+    pub fn execute<'s>(&self, session: &'s mut Session) -> Result<Option<ShownDocument<'s>>, OpenFailure> {
         Ok(self.choose_and_read()?.map(|chosen| chosen.show(session)))
     }
 
     /// Asks the user for a file and reads it, without touching the session:
     /// the caller then calls [`ChosenDocument::show`]. Lets a caller that shares the session
-    /// between threads hold its lock only around [`Session::show`], not
+    /// between threads hold its lock only around [`ChosenDocument::show`], not
     /// across the dialog. Returns `None` when the user cancels.
     ///
     /// # Errors
@@ -86,10 +121,7 @@ impl<'a, P: FilePicker + ?Sized, S: FileStore + ?Sized> OpenDocument<'a, P, S> {
         let Some(path) = self.picker.pick_file(&MARKDOWN_FILTER) else {
             return Ok(None);
         };
-        match self.store.read_to_string(&path) {
-            Ok(content) => Ok(Some(ChosenDocument::new(Document::new(path, content)))),
-            Err(error) => Err(OpenFailure { path, error }),
-        }
+        ChosenDocument::read(self.store, path).map(Some)
     }
 }
 
@@ -123,25 +155,57 @@ mod tests {
         }
     }
 
+    /// Files by path, and the canonical path of the other spellings of a
+    /// file (`./`, `..`, a symbolic link).
     #[derive(Default)]
-    struct FakeStore(HashMap<PathBuf, Result<String, DocumentError>>);
+    struct FakeStore {
+        files: HashMap<PathBuf, Result<String, DocumentError>>,
+        canonical: HashMap<PathBuf, PathBuf>,
+    }
 
     impl FakeStore {
         fn with(mut self, path: &str, result: Result<&str, DocumentError>) -> Self {
-            self.0.insert(path.into(), result.map(str::to_owned));
+            self.files.insert(path.into(), result.map(str::to_owned));
+            self
+        }
+
+        /// `alias` is another spelling of `path`, with the same content.
+        fn alias(mut self, alias: &str, path: &str) -> Self {
+            let content = self.files[Path::new(path)].clone();
+            self.files.insert(alias.into(), content);
+            self.canonical.insert(alias.into(), path.into());
             self
         }
     }
 
     impl FileStore for FakeStore {
         fn read_to_string(&self, path: &Path) -> Result<String, DocumentError> {
-            self.0.get(path).cloned().unwrap_or(Err(DocumentError::NotFound))
+            self.files
+                .get(path)
+                .cloned()
+                .unwrap_or(Err(DocumentError::NotFound))
         }
+
+        fn canonical_path(&self, path: &Path) -> PathBuf {
+            self.canonical
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| path.to_path_buf())
+        }
+    }
+
+    fn open(session: &mut Session, store: &FakeStore, path: &str) -> DocumentId {
+        OpenDocument::new(&FakePicker::choosing(path), store)
+            .execute(session)
+            .unwrap()
+            .expect("the dialog was not cancelled")
+            .id
     }
 
     fn previous() -> Session {
         let mut session = Session::new();
-        session.show(Document::new("/docs/previous.md", "previous"));
+        let store = FakeStore::default().with("/docs/previous.md", Ok("previous"));
+        open(&mut session, &store, "/docs/previous.md");
         session
     }
 
@@ -153,9 +217,59 @@ mod tests {
 
         let opened = OpenDocument::new(&picker, &store).execute(&mut session).unwrap();
 
-        assert_eq!(opened, Some(&Document::new("/docs/notes.md", "# Notes")));
+        let opened = opened.expect("the dialog was not cancelled");
+        assert_eq!(opened.document, &Document::new("/docs/notes.md", "# Notes"));
+        let id = opened.id;
         assert_eq!(session.current().unwrap().content(), "# Notes");
+        assert_eq!(session.current_id(), Some(id));
         assert_eq!(session.window_title(), "notes.md - MdFlip");
+    }
+
+    #[test]
+    fn a_second_file_opens_in_a_new_tab() {
+        let store = FakeStore::default()
+            .with("/docs/notes.md", Ok("# Notes"))
+            .with("/docs/todo.md", Ok("# Todo"));
+        let mut session = Session::new();
+
+        let notes = open(&mut session, &store, "/docs/notes.md");
+        let todo = open(&mut session, &store, "/docs/todo.md");
+
+        assert_ne!(notes, todo);
+        let names: Vec<_> = session.documents().map(|(_, d)| d.file_name()).collect();
+        assert_eq!(names, ["notes.md", "todo.md"]);
+        assert_eq!(session.current_id(), Some(todo));
+        assert_eq!(session.window_title(), "todo.md - MdFlip");
+    }
+
+    #[test]
+    fn a_file_already_open_shows_its_tab() {
+        let store = FakeStore::default()
+            .with("/docs/notes.md", Ok("# Notes"))
+            .with("/docs/todo.md", Ok("# Todo"))
+            .alias("/docs/./notes.md", "/docs/notes.md")
+            .alias("/docs/sub/../notes.md", "/docs/notes.md")
+            .alias("/home/reader/link-to-notes.md", "/docs/notes.md");
+        let mut session = Session::new();
+        let notes = open(&mut session, &store, "/docs/notes.md");
+        open(&mut session, &store, "/docs/todo.md");
+
+        for spelling in [
+            "/docs/notes.md",
+            "/docs/./notes.md",
+            "/docs/sub/../notes.md",
+            "/home/reader/link-to-notes.md",
+        ] {
+            let shown = OpenDocument::new(&FakePicker::choosing(spelling), &store)
+                .execute(&mut session)
+                .unwrap()
+                .unwrap();
+            assert_eq!((shown.id, shown.new_tab), (notes, false), "{spelling}");
+            assert_eq!(session.documents().count(), 2, "{spelling}");
+            assert_eq!(session.current_id(), Some(notes));
+            assert_eq!(session.current().unwrap().path(), Path::new("/docs/notes.md"));
+            assert_eq!(session.window_title(), "notes.md - MdFlip");
+        }
     }
 
     #[test]
@@ -216,7 +330,7 @@ mod tests {
         assert_eq!(chosen.document().content(), "# Notes");
 
         assert_eq!(
-            chosen.show(&mut session),
+            chosen.show(&mut session).document,
             &Document::new("/docs/notes.md", "# Notes")
         );
         assert_eq!(session.window_title(), "notes.md - MdFlip");

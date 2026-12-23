@@ -21,10 +21,15 @@ export interface DocumentGateway {
   /** Reopens a file of the recent files; a missing one leaves the list. */
   openRecentFile(path: string): Promise<OpenResult>;
   /**
-   * Follows a link of the displayed document: a URL opens in the browser,
-   * a Markdown file replaces the document. Anchors stay in the view.
+   * Follows a link of the document `id`: a URL opens in the browser, a
+   * Markdown file opens in a new tab. Anchors stay in the view.
    */
-  followLink(href: string): Promise<FollowResult>;
+  followLink(id: number, href: string): Promise<FollowResult>;
+  /**
+   * Tells the backend which tab is displayed, for the window title. Never
+   * rejects: the tab stays displayed whatever the backend says.
+   */
+  showDocument(id: number): Promise<void>;
   /** The theme the reader chose; System when none is saved or readable. */
   getTheme(): Promise<ThemeChoice>;
   /** Keeps the theme the reader chose. Rejects when it cannot be saved. */
@@ -34,7 +39,8 @@ export interface DocumentGateway {
 /**
  * The real backend, through the `open_document` (ADR 0007),
  * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
- * (ADR 0010), and `get_theme` and `set_theme` (ADR 0011) IPC commands.
+ * (ADR 0010), `get_theme` and `set_theme` (ADR 0011), and `show_document`
+ * (ADR 0014) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -63,11 +69,19 @@ export class TauriDocumentGateway implements DocumentGateway {
     }
   }
 
-  async followLink(href: string): Promise<FollowResult> {
+  async followLink(id: number, href: string): Promise<FollowResult> {
     try {
-      return toFollowResult(await invoke<unknown>("follow_link", { href }));
+      return toFollowResult(await invoke<unknown>("follow_link", { id, href }));
     } catch (error) {
       return { status: "failed", error: toOpenError(error) };
+    }
+  }
+
+  async showDocument(id: number): Promise<void> {
+    try {
+      await invoke<null>("show_document", { id });
+    } catch (error) {
+      console.error("MdFlip: cannot show the document", error);
     }
   }
 

@@ -109,7 +109,11 @@ fn open_and_record(world: &mut AcceptanceWorld, name: &str) {
         .choose_and_read()
         .expect("the file is readable")
         .expect("the dialog was not cancelled");
-    let shown = chosen.show(&mut world.files.session).path().to_path_buf();
+    let shown = chosen
+        .show(&mut world.files.session)
+        .document
+        .path()
+        .to_path_buf();
     RecordRecentFile::new(&settings(world))
         .execute(&shown)
         .expect("the recent files are saved");

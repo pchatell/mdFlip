@@ -7,6 +7,7 @@
 mod document;
 mod image;
 mod link;
+mod open_documents;
 mod recent_files;
 mod settings;
 mod theme;
@@ -14,6 +15,7 @@ mod theme;
 pub use document::{APP_NAME, Document, DocumentError, FileFilter, MARKDOWN_FILTER, file_name, window_title};
 pub use image::{ImageSource, MAX_IMAGE_BYTES, data_url, image_mime, resolve_image};
 pub use link::{EXTERNAL_SCHEMES, LinkTarget, resolve_link};
+pub use open_documents::{DocumentId, OpenDocuments, Opened};
 pub use recent_files::RecentFiles;
 pub use settings::Settings;
 pub use theme::{ThemeChoice, UnknownTheme};

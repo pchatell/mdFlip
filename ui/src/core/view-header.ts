@@ -3,11 +3,14 @@
  * the file name it shows, and how the keyboard moves through the More
  * options menu.
  */
-import type { Screen } from "./document";
+import { displayedDocument, type Screen } from "./document";
 
-/** The file name the view header shows: none while no file is open. */
+/**
+ * The file name the view header shows: none while no file is open. From two
+ * open documents on, the tabs take its place (see `showsTabs`).
+ */
 export function headerFileName(screen: Screen): string {
-  return screen.document?.fileName ?? "";
+  return displayedDocument(screen)?.fileName ?? "";
 }
 
 /**

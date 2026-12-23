@@ -1,7 +1,7 @@
 //! Use case: follow a link clicked in the preview (ADR 0010).
 
 use crate::{ChosenDocument, ExternalOpener, FileStore, OpenFailure, OpenerError};
-use mdflip_domain::{Document, LinkTarget, resolve_link};
+use mdflip_domain::{LinkTarget, resolve_link};
 use std::path::Path;
 
 /// What following a link did.
@@ -11,7 +11,7 @@ pub enum FollowedLink {
     /// could not open it.
     External { error: Option<OpenerError> },
     /// A Markdown file was read, not yet displayed: the caller renders it,
-    /// then calls [`ChosenDocument::show`].
+    /// then calls [`ChosenDocument::show`], which opens it in a tab.
     Document(ChosenDocument),
     /// Nothing to do in the backend: an anchor (the view scrolls itself), a
     /// scheme that does not leave the app, a file that is not Markdown, or a
@@ -36,30 +36,25 @@ impl<'a, S: FileStore + ?Sized, O: ExternalOpener + ?Sized> FollowLink<'a, S, O>
         Self { store, opener }
     }
 
-    /// Follows `href`, a link of the document at `current` (the displayed
-    /// one, if any). Touches no session: a document read is only displayed
-    /// when the caller shows it.
+    /// Follows `href`, a link of the document at `source` (the one it was
+    /// clicked in, if it is still open). Touches no session: a document read
+    /// is only displayed when the caller shows it, in a new tab or the tab
+    /// of its file when it is already open.
     ///
     /// # Errors
     ///
     /// [`OpenFailure`] when the linked Markdown file cannot be read, with
     /// the resolved path; the displayed document then stays.
-    pub fn execute(&self, current: Option<&Path>, href: &str) -> Result<FollowedLink, OpenFailure> {
+    pub fn execute(&self, source: Option<&Path>, href: &str) -> Result<FollowedLink, OpenFailure> {
         match LinkTarget::parse(href) {
             LinkTarget::External(url) => Ok(FollowedLink::External {
                 error: self.opener.open_url(&url).err(),
             }),
             LinkTarget::Document(target) => {
-                let Some(current) = current else {
+                let Some(source) = source else {
                     return Ok(FollowedLink::Ignored);
                 };
-                let path = resolve_link(current, &target);
-                match self.store.read_to_string(&path) {
-                    Ok(content) => Ok(FollowedLink::Document(ChosenDocument::new(Document::new(
-                        path, content,
-                    )))),
-                    Err(error) => Err(OpenFailure { path, error }),
-                }
+                ChosenDocument::read(self.store, resolve_link(source, &target)).map(FollowedLink::Document)
             }
             LinkTarget::Anchor(_) | LinkTarget::Ignored => Ok(FollowedLink::Ignored),
         }
@@ -70,7 +65,7 @@ impl<'a, S: FileStore + ?Sized, O: ExternalOpener + ?Sized> FollowLink<'a, S, O>
 mod tests {
     use super::*;
     use crate::Session;
-    use mdflip_domain::DocumentError;
+    use mdflip_domain::{Document, DocumentError};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -114,6 +109,10 @@ mod tests {
             self.1.borrow_mut().push(path.to_path_buf());
             self.0.get(path).cloned().unwrap_or(Err(DocumentError::NotFound))
         }
+
+        fn canonical_path(&self, path: &Path) -> PathBuf {
+            path.to_path_buf()
+        }
     }
 
     const OPEN: &str = "/docs/index.md";
@@ -154,11 +153,34 @@ mod tests {
         };
         let mut session = Session::new();
         assert_eq!(
-            chosen.show(&mut session),
+            chosen.show(&mut session).document,
             &Document::new("/docs/other.md", "# Other")
         );
         assert_eq!(session.window_title(), "other.md - MdFlip");
         assert!(opener.opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_linked_document_opens_in_a_new_tab_and_the_source_stays() {
+        let store = FakeStore::default()
+            .with(OPEN, Ok("[other](other.md)"))
+            .with("/docs/other.md", Ok("# Other"));
+        let opener = FakeOpener::default();
+        let mut session = Session::new();
+        let source = ChosenDocument::read(&store, OPEN.into())
+            .unwrap()
+            .show(&mut session)
+            .id;
+
+        let Ok(FollowedLink::Document(chosen)) = follow(&store, &opener, "other.md") else {
+            panic!("the linked document was not read");
+        };
+        let other = chosen.show(&mut session).id;
+
+        assert_ne!(other, source);
+        assert_eq!(session.current_id(), Some(other));
+        assert_eq!(session.document(source).unwrap().path(), Path::new(OPEN));
+        assert_eq!(session.documents().count(), 2);
     }
 
     #[test]

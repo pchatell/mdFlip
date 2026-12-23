@@ -3,7 +3,7 @@
 use mdflip_application::FileStore;
 use mdflip_domain::DocumentError;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Reads files from the local file system.
 #[derive(Debug, Default, Clone, Copy)]
@@ -13,6 +13,17 @@ impl FileStore for StdFileStore {
     fn read_to_string(&self, path: &Path) -> Result<String, DocumentError> {
         let bytes = std::fs::read(path).map_err(|error| document_error(error.kind()))?;
         String::from_utf8(bytes).map_err(|_| DocumentError::NotUtf8)
+    }
+
+    /// `std::fs::canonicalize`: an absolute path with `.`, `..` and symbolic
+    /// links resolved. On Windows it is a verbatim path (`\\?\C:\...`) with
+    /// the case of the disk, so it is only compared, never shown.
+    ///
+    /// When it fails (the file was deleted or cannot be reached), the path
+    /// is kept as given: the "open at most once" rule is then best effort,
+    /// and another spelling of that file may get a second tab.
+    fn canonical_path(&self, path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     }
 }
 
@@ -66,6 +77,50 @@ mod tests {
             StdFileStore.read_to_string(&path).unwrap_err(),
             DocumentError::NotUtf8
         );
+    }
+
+    #[test]
+    fn two_spellings_of_a_file_have_one_canonical_path() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Notes").unwrap();
+        let canonical = StdFileStore.canonical_path(&path);
+
+        assert!(canonical.is_absolute());
+        for spelling in [
+            dir.path().join(".").join("notes.md"),
+            dir.path().join("sub").join("..").join("notes.md"),
+        ] {
+            assert_eq!(
+                StdFileStore.canonical_path(&spelling),
+                canonical,
+                "{}",
+                spelling.display()
+            );
+        }
+        assert_ne!(StdFileStore.canonical_path(&dir.path().join("sub")), canonical);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_has_the_canonical_path_of_its_target() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Notes").unwrap();
+        let link = dir.path().join("link.md");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert_eq!(
+            StdFileStore.canonical_path(&link),
+            StdFileStore.canonical_path(&path)
+        );
+    }
+
+    #[test]
+    fn a_missing_file_keeps_its_path() {
+        let dir = TempDir::new().unwrap();
+        let missing = dir.path().join("missing.md");
+        assert_eq!(StdFileStore.canonical_path(&missing), missing);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # 10. Follow links from the preview through one backend command
 
-- Status: accepted
+- Status: accepted, amended by ADR 0014: a linked Markdown file opens in a new tab instead of replacing the document, and `follow_link` takes the `id` of the document the link was clicked in
 - Date: 2026-12-19
 - Decision: #78
 - Story: #22
