@@ -33,6 +33,23 @@
     "category": "Productivity",
     "shortDescription": "Markdown viewer and editor",
     "longDescription": "MdFlip shows Markdown files as a rendered preview and lets you flip to a source editor.",
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown"],
+        "mimeType": "text/markdown",
+        "name": "Markdown document",
+        "description": "Markdown document",
+        "role": "Viewer"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/mdflip.xml": "packaging/linux/mdflip-mime.xml",
+          "/usr/share/icons/hicolor/scalable/mimetypes/mdflip-markdown.svg": "icons/markdown-document.svg"
+        }
+      }
+    },
     "windows": {
       "wix": { "upgradeCode": "af71dbfe-82c5-57a6-911c-c690ff403a56" }
     }
