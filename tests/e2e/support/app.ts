@@ -127,9 +127,8 @@ export class App {
   /** Waits until the page shows `expected`, the texts matching `selector`. */
   async waitForTexts(selector: string, expected: string[]): Promise<void> {
     const deadline = Date.now() + 20_000;
-    let last: string[] = [];
     for (;;) {
-      last = await this.texts(selector);
+      const last = await this.texts(selector);
       if (JSON.stringify(last) === JSON.stringify(expected)) return;
       if (Date.now() > deadline) {
         throw new Error(
