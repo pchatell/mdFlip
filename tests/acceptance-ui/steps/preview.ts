@@ -1,6 +1,7 @@
 // Steps of the `preview` epic, on the UI with the backend mocked.
 // - "Render a Markdown file on open" (issue #18).
 // - "Render GitHub Flavored Markdown extensions" (issue #19).
+// - "Highlight code blocks in preview" (issue #20).
 import { expect, type Page } from "@playwright/test";
 import type { MockFile } from "../support/mock-backend";
 import { openFile } from "../support/view-header";
@@ -75,4 +76,69 @@ Then("the file content is unchanged", async ({ page, backend, memory }) => {
     content: memory.get("content"),
     html: expect.any(String),
   });
+});
+
+// "Highlight code blocks in preview" (issue #20). "When I open it" is in
+// steps/layout.ts.
+
+/** The code of the fenced block of the sample files. */
+const sampleCode = 'let greeting = "<hello>";\n';
+
+/**
+ * A file with one fenced block of `sampleCode`, tagged `lang` or without a
+ * language, and the HTML the real renderer gives for it: a language it does
+ * not know, or none, gives plain escaped code with no `hl-` token.
+ */
+const codeFile = (lang: string): MockFile => {
+  const code = sampleCode.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const attributes = lang === "" ? "" : ` class="language-${lang}"`;
+  return {
+    content: `# Code\n\n\`\`\`${lang}\n${sampleCode}\`\`\`\n`,
+    html: `<h1 id="user-content-code">Code</h1>\n<pre><code${attributes}>${code}</code></pre>\n`,
+  };
+};
+
+Given("a file with a fenced code block tagged {string}", ({ backend, memory }, lang: string) => {
+  backend.addFile("code.md", codeFile(lang));
+  memory.set("file", "code.md");
+});
+
+Given("a file with a fenced code block without a language", ({ backend, memory }) => {
+  backend.addFile("code.md", codeFile(""));
+  memory.set("file", "code.md");
+});
+
+/** The code of the block shown, as the reader reads it. */
+const codeBlock = (page: Page) => preview(page).locator("pre > code");
+
+/** Checks the code is shown, as typed, in the guide's monospace font. */
+async function showsMonospaceCode(page: Page) {
+  const code = codeBlock(page);
+  await expect(code).toHaveText(sampleCode);
+  await expect(code).toHaveCSS("font-family", /^"?Cascadia Mono"?,.*monospace$/);
+  await expect(code).toHaveCSS("white-space", "pre");
+}
+
+Then("the code is shown in a monospace font", async ({ page }) => {
+  await showsMonospaceCode(page);
+});
+
+Then("the code is shown in a monospace font without highlighting", async ({ page }) => {
+  await showsMonospaceCode(page);
+  const code = codeBlock(page);
+  await expect(code.locator("span")).toHaveCount(0);
+  // One colour for the whole block: the text colour of the document.
+  const colours = await code.evaluate((element) => {
+    const document = element.closest("article");
+    return {
+      code: getComputedStyle(element).color,
+      text: document ? getComputedStyle(document).color : "",
+    };
+  });
+  expect(colours.code).toBe(colours.text);
+});
+
+Then("no error is shown", async ({ page }) => {
+  await expect(preview(page)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
