@@ -38,7 +38,7 @@ mdflip/
 │   ├── domain/                # entities and rules, no external dependency
 │   ├── application/           # use cases + ports (traits)
 │   └── infrastructure/        # adapters: files, rendering, settings, watching
-├── app/                       # src-tauri: IPC commands, wiring, plugins, tauri.conf.json, capabilities
+├── app/                       # src-tauri: IPC commands, wiring, plugins, tauri.conf.json, capabilities, icons, packaging/ (installer files)
 ├── ui/src/
 │   ├── core/                  # screen state and display rules, plain TypeScript
 │   ├── gateways/              # Tauri IPC behind interfaces
@@ -167,6 +167,7 @@ Durable knowledge found during development or review: constraints, traps, reason
 - Under `xvfb` there is no window manager, so WebDriver cannot close the native window like a user. `tests/e2e/support/x11.py` reads window titles and sends `WM_DELETE_WINDOW` through libX11 (`ctypes`, 64-bit layouts); the `xdotool` packaged by Ubuntu cannot send that message. `tauri-driver` launches `support/run-app.sh`, which records the app's stderr and exit code in `target/e2e-run/` (#8).
 - Linux installers are `.deb` only: a Tauri AppImage bundles WebKitGTK and cannot meet the 10 MB budget (#8).
 - The `.deb` package is named `md-flip` (Tauri derives it from `productName` in kebab case), so it is removed with `apt remove md-flip`; it installs `/usr/bin/mdflip` and the menu entry `/usr/share/applications/MdFlip.desktop` (category `Office`). The MSI upgrade code is pinned in `tauri.conf.json` to the value Tauri derives from the product name: changing it would install a second MdFlip beside the first instead of upgrading it (#35).
+- `.md` and `.markdown` are associated with MdFlip through `bundle.fileAssociations` (ADR 0015). Tauri has no icon for an association: Windows draws the MdFlip icon for a ProgId without `DefaultIcon`, and on Linux the `.deb` installs `/usr/share/mime/packages/mdflip.xml`, which names the icon `mdflip-markdown` for `text/markdown`, and that icon in hicolor `scalable/mimetypes`. This icon shows for every Markdown file while MdFlip is installed, whatever the default app (#36).
 - `rust-version` is 1.88: Tauri pulls in `time` and `quick-xml` (through `plist`), whose patched releases need it, and the MSRV-aware resolver would otherwise keep versions with advisories (#8).
 - A debug build of `app` loads the Vite dev server (`devUrl`); only `pnpm tauri build` enables `tauri/custom-protocol` and embeds `ui/dist`. The e2e suite therefore runs on the release build (#8).
 - `JsonSettingsStore` loads the file again at every use case, so the app keeps no copy of the settings in memory; the `SettingsState` lock in `app` makes each load-change-save atomic between commands. An open records its file while it still holds the session lock (lock order: session, then settings), so the newest recent file is always the displayed document. `open_recent_file` takes a path from the webview, so `OpenRecentFile` reads only paths already in the list (#16).
@@ -210,6 +211,7 @@ Rebuilt from the code by `cargo xtask docs generate`; the `docs` CI job fails wh
 | #91 | Read several documents in tabs | 6 | @core @ui |
 | #92 | Close a tab | 4 | @ui |
 | #35 | Install MdFlip on my system | 2 | @manual |
+| #36 | Associate .md files with MdFlip | 2 | @manual |
 | #37 | Set up the repository foundation and CI | 3 | @core |
 | #39 | Set up the automated development harness | 7 | @core |
 | #8 | Bootstrap the desktop app with an empty window | 2 | @e2e |
