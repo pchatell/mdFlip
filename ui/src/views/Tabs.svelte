@@ -2,21 +2,25 @@
      view header from two documents on: a tablist labelled "Open
      documents", one tab per document in the order opened, the displayed
      one selected. A click shows a document; Left and Right move between
-     tabs when one has the focus. The row scrolls without a scrollbar and
-     keeps the displayed tab in view.
-     Closing a tab arrives with its story (#92). -->
+     tabs when one has the focus. The close button, shown on the displayed
+     tab and on hover, and a middle click close a tab (#92); Ctrl+W is
+     handled by the window. The row scrolls without a scrollbar and keeps
+     the displayed tab in view. -->
 <script lang="ts">
   import { tick } from "svelte";
   import { adjacentTab, focusedTabStep, tabLabels, type OpenedDocument } from "../core";
+  import Icon from "./icons/Icon.svelte";
 
   let {
     documents,
     displayed,
     onshow,
+    onclose,
   }: {
     documents: readonly OpenedDocument[];
     displayed: number | null;
     onshow: (id: number) => void;
+    onclose: (id: number) => void;
   } = $props();
 
   let list: HTMLDivElement | undefined = $state();
@@ -43,25 +47,61 @@
     await tick();
     tabOf(next)?.focus();
   }
+
+  /** The middle button: it closes a tab. */
+  const middle = 1;
+
+  function onauxclick(event: MouseEvent, id: number) {
+    if (event.button === middle) {
+      event.preventDefault();
+      onclose(id);
+    }
+  }
+
+  /** Keeps the middle button from starting the autoscroll of the row. */
+  function onmousedown(event: MouseEvent) {
+    if (event.button === middle) {
+      event.preventDefault();
+    }
+  }
 </script>
 
 <div class="tabs" role="tablist" aria-label="Open documents" bind:this={list}>
   {#each documents as document (document.id)}
     {@const selected = document.id === displayed}
-    <button
-      type="button"
-      role="tab"
+    {@const label = labels.get(document.id)}
+    <div
       class="tab"
       class:selected
-      data-id={document.id}
-      aria-selected={selected}
-      tabindex={selected ? 0 : -1}
-      title={document.path}
-      onclick={() => onshow(document.id)}
-      {onkeydown}
+      role="presentation"
+      onauxclick={(event) => onauxclick(event, document.id)}
+      {onmousedown}
     >
-      {labels.get(document.id)}
-    </button>
+      <button
+        type="button"
+        role="tab"
+        class="label"
+        data-id={document.id}
+        aria-selected={selected}
+        tabindex={selected ? 0 : -1}
+        title={document.path}
+        onclick={() => onshow(document.id)}
+        {onkeydown}
+      >
+        {label}
+      </button>
+      <!-- Out of the Tab order: the keyboard closes with Ctrl+W. -->
+      <button
+        type="button"
+        class="close"
+        aria-label={`Close ${label ?? document.fileName}`}
+        title="Close (Ctrl+W)"
+        tabindex="-1"
+        onclick={() => onclose(document.id)}
+      >
+        <Icon name="x" size={12} />
+      </button>
+    </div>
   {/each}
 </div>
 
@@ -81,22 +121,14 @@
   }
 
   .tab {
+    position: relative;
+    display: flex;
     flex: 0 1 14rem;
+    align-items: center;
     min-width: 6rem;
     height: 1.75rem;
-    padding: 0 0.625rem;
-    overflow: hidden;
-    border: 0;
     border-radius: 4px;
-    font: inherit;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     color: var(--color-muted);
-    background: none;
-    cursor: pointer;
     transition:
       color 120ms ease-out,
       background 120ms ease-out;
@@ -108,9 +140,56 @@
     background: var(--color-surface);
   }
 
-  .tab:focus-visible {
+  .label {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 1.75rem 0 0.625rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  .label:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: -2px;
+  }
+
+  /* Shown on the displayed tab and on hover; transparent, not hidden, so
+     that it stays in place under the pointer. */
+  .close {
+    position: absolute;
+    right: 0.25rem;
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    color: var(--color-muted);
+    background: none;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .tab:hover .close,
+  .tab.selected .close {
+    opacity: 1;
+  }
+
+  .close:hover {
+    color: var(--color-text);
+    background: var(--color-code-background);
   }
 
   @media (prefers-reduced-motion: reduce) {
