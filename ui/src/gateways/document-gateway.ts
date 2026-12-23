@@ -32,6 +32,12 @@ export interface DocumentGateway {
    */
   showDocument(id: number): Promise<void>;
   /**
+   * Tells the backend that the tab `id` is closed, so that the session
+   * forgets it and the window title follows. Never rejects: the tab stays
+   * closed whatever the backend says.
+   */
+  closeDocument(id: number): Promise<void>;
+  /**
    * Calls `onLaunch` for each file the system asks MdFlip to open (command
    * line, double-click, "Open with"), those of the launch that started the
    * app first.
@@ -47,7 +53,7 @@ export interface DocumentGateway {
  * The real backend, through the `open_document` (ADR 0007),
  * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
  * (ADR 0010), `get_theme` and `set_theme` (ADR 0011), and `show_document`
- * and `watch_launches` (ADR 0014) IPC commands.
+ * `close_document` and `watch_launches` (ADR 0014) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -89,6 +95,14 @@ export class TauriDocumentGateway implements DocumentGateway {
       await invoke<null>("show_document", { id });
     } catch (error) {
       console.error("MdFlip: cannot show the document", error);
+    }
+  }
+
+  async closeDocument(id: number): Promise<void> {
+    try {
+      await invoke<null>("close_document", { id });
+    } catch (error) {
+      console.error("MdFlip: cannot close the document", error);
     }
   }
 

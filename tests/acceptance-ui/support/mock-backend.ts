@@ -20,7 +20,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * recent files follow the backend rules of ADR 0008: newest first, and a
  * missing file leaves the list when it is reopened. Every open follows
  * ADR 0014: a file gets a tab with a new id, or the id of its tab when it
- * is already open, and `show_document` displays a tab. Links follow
+ * is already open, ids are never given again, `show_document` displays a
+ * tab and `close_document` closes one, displaying the right-hand
+ * neighbour of the displayed tab, else the left-hand one. Links follow
  * ADR 0010 and ADR 0014: `http(s)` and `mailto` go to a recorded browser,
  * a Markdown file next to the document the link was clicked in opens in a
  * tab, anything else is ignored. The theme
@@ -39,6 +41,8 @@ export class MockBackend {
   private readonly tabs: { id: number; name: string }[] = [];
   /** The documents as their tabs opened them, by file name. */
   private readonly opened = new Map<string, { content: string; html: string }>();
+  /** The last tab id given. */
+  private lastId = 0;
   /** The id of the tab displayed, if any. */
   displayed: number | null = null;
   /** The theme kept in the settings. */
@@ -106,6 +110,8 @@ export class MockBackend {
       }
       case "show_document":
         return this.showDocument((args as { id?: unknown }).id);
+      case "close_document":
+        return this.closeDocument((args as { id?: unknown }).id);
       case "watch_launches":
         return this.watchLaunches((args as { onLaunch?: unknown }).onLaunch);
       case "get_theme":
@@ -201,7 +207,8 @@ export class MockBackend {
   private show(name: string, file: { content: string; html: string }): unknown {
     let tab = this.tabs.find((known) => known.name === name);
     if (tab === undefined) {
-      tab = { id: this.tabs.length + 1, name };
+      this.lastId += 1;
+      tab = { id: this.lastId, name };
       this.tabs.push(tab);
       this.opened.set(name, file);
     }
@@ -224,6 +231,20 @@ export class MockBackend {
   private showDocument(id: unknown): Reply {
     if (this.tabs.some((tab) => tab.id === id)) {
       this.displayed = id as number;
+    }
+    return { ok: null };
+  }
+
+  private closeDocument(id: unknown): Reply {
+    const index = this.tabs.findIndex((tab) => tab.id === id);
+    if (index >= 0) {
+      const [closed] = this.tabs.splice(index, 1);
+      if (closed) {
+        this.opened.delete(closed.name);
+      }
+      if (this.displayed === id) {
+        this.displayed = (this.tabs[index] ?? this.tabs.at(-1))?.id ?? null;
+      }
     }
     return { ok: null };
   }

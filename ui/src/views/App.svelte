@@ -2,23 +2,27 @@
      file name, or the tabs from two open documents on (#91), and the More
      options menu, then the document area, which scrolls under it and holds
      the reading column: an error banner and the preview of the displayed
-     document with its links. Each tab keeps its reading position; Ctrl+Tab
-     and Ctrl+Shift+Tab move between tabs. A file the system opens (command
-     line, double-click, "Open with") gets a tab too (#12). It applies the
-     theme the reader chose (#34) to the root element.
+     document with its links, or "No file is open" when none is. Each tab
+     keeps its reading position; Ctrl+Tab and Ctrl+Shift+Tab move between
+     tabs, Ctrl+W closes the displayed one (#92). A file the system opens
+     (command line, double-click, "Open with") gets a tab too (#12). It
+     applies the theme the reader chose (#34) to the root element.
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
     adjacentTab,
+    afterClose,
     afterFollow,
     afterLaunch,
     afterOpen,
     afterRecentOpen,
     afterShow,
     anchorTarget,
+    closeShortcut,
     DEFAULT_THEME,
     displayedDocument,
     emptyScreen,
+    forgetPosition,
     headerFileName,
     positionOf,
     rememberPosition,
@@ -115,6 +119,20 @@
     await gateway.showDocument(id);
   }
 
+  /**
+   * Closes the tab `id`, then tells the backend, which forgets it and sets
+   * the window title. The tab displayed next comes back where it was left.
+   */
+  async function closeTab(id: number) {
+    const next = afterClose(screen, id);
+    if (next === screen) {
+      return;
+    }
+    await display(next);
+    positions = forgetPosition(positions, id);
+    await gateway.closeDocument(id);
+  }
+
   async function open() {
     opening = true;
     try {
@@ -137,8 +155,19 @@
     }
   }
 
-  /** Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is. */
+  /**
+   * Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is.
+   * Ctrl+W closes the displayed document, and does nothing when none is
+   * open.
+   */
   function onkeydown(event: KeyboardEvent) {
+    if (closeShortcut(event)) {
+      event.preventDefault();
+      if (screen.displayed !== null) {
+        void closeTab(screen.displayed);
+      }
+      return;
+    }
     const step = shortcutStep(event);
     if (step === null || !showsTabs(screen)) {
       return;
@@ -207,7 +236,12 @@
 
 <header class="view-header" class:scrolled>
   {#if showsTabs(screen)}
-    <Tabs documents={screen.documents} displayed={screen.displayed} onshow={showTab} />
+    <Tabs
+      documents={screen.documents}
+      displayed={screen.displayed}
+      onshow={showTab}
+      onclose={closeTab}
+    />
   {:else}
     <span class="file-name">{headerFileName(screen)}</span>
   {/if}
@@ -245,7 +279,9 @@
         {@html shown.html}
       </article>
     {:else}
-      <p class="empty">Open a Markdown file to read it.</p>
+      <!-- The title of the empty state (docs/style-guide.md, "Empty
+           state"); its open and recent-file links arrive with their story. -->
+      <p class="empty">No file is open</p>
     {/if}
   </div>
 </main>
@@ -312,6 +348,9 @@
 
   .empty {
     margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    text-align: center;
     color: var(--color-muted);
   }
 

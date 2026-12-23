@@ -73,7 +73,7 @@ Then(
     await expect(page.getByRole("alert")).toContainText(`"${name}" was not found`);
     expect(backend.tabNames()).not.toContain(name);
     if (backend.tabNames().length === 0) {
-      await expect(page.getByText("Open a Markdown file to read it.")).toBeVisible();
+      await expect(page.getByText("No file is open", { exact: true })).toBeVisible();
       await expect(preview(page)).toHaveCount(0);
     }
   },
