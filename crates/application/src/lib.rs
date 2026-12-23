@@ -7,6 +7,7 @@
 mod close_document;
 mod follow_link;
 mod open_document;
+mod open_from_launch;
 mod ports;
 mod recent_files;
 mod render_preview;
@@ -17,6 +18,7 @@ mod theme;
 pub use close_document::CloseDocument;
 pub use follow_link::{FollowLink, FollowedLink};
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure, ShownDocument};
+pub use open_from_launch::OpenFromLaunch;
 pub use ports::{
     ExternalOpener, FilePicker, FileStore, ImageError, ImageStore, MarkdownRenderer, OpenerError,
     PreviewImage, RenderedHtml, SettingsError, SettingsStore,

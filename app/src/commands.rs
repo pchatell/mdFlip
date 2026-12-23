@@ -2,7 +2,7 @@
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
 //! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014, `close_document`
-//! delivered by #92). Images are inlined in
+//! delivered by #92); `watch_launches` is in `launch`. Images are inlined in
 //! the `html` field of the open payloads, whose shape is unchanged (#77,
 //! ADR 0012).
 //! Payloads are camelCase JSON.
@@ -23,7 +23,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{Manager as _, State, WebviewWindow};
 
 /// A document the user opened, with its preview.
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDocument {
     /// Names the tab of the document in `follow_link`, `show_document` and
@@ -56,7 +56,7 @@ pub struct OpenError {
     pub file_name: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub enum ErrorKind {
     NotFound,
     CannotRead,
@@ -85,7 +85,7 @@ impl From<OpenFailure> for OpenError {
 /// Why a file named by the webview (a recent file, a link) could not be
 /// opened: as [`OpenError`], plus its path. A `NotFound` recent file has
 /// been removed from the list.
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PathOpenError {
     pub kind: ErrorKind,
@@ -384,7 +384,7 @@ fn read_recent(
 /// near-simultaneous opens record their files in the order they are shown:
 /// the newest recent file is always the displayed document. Lock order is
 /// session, then settings; no command takes them the other way round.
-fn show(
+pub(crate) fn show(
     window: &WebviewWindow,
     session: &Mutex<Session>,
     settings: &SettingsState,

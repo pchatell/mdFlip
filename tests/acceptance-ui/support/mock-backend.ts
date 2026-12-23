@@ -27,7 +27,10 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * a Markdown file next to the document the link was clicked in opens in a
  * tab, anything else is ignored. The theme
  * follows ADR 0011: System until one is chosen, kept across page reloads
- * (a restart of MdFlip), any other value refused.
+ * (a restart of MdFlip), any other value refused. Launches follow
+ * ADR 0014 too: a launch opens its file like the dialog, and
+ * `watch_launches` sends it through its channel, a launch made before the
+ * UI subscribed once it does.
  */
 export class MockBackend {
   private readonly files = new Map<string, MockFile>();
@@ -50,6 +53,10 @@ export class MockBackend {
   readonly browser: string[] = [];
   /** Every command the UI invoked, in order. */
   readonly commands: string[] = [];
+  /** The channel `watch_launches` subscribed, and the index of its next message. */
+  private launchChannel: { id: number; next: number } | null = null;
+  /** Launches made before the UI subscribed. */
+  private pendingLaunches: unknown[] = [];
 
   constructor(private readonly page: Page) {}
 
@@ -60,9 +67,20 @@ export class MockBackend {
     await this.page.addInitScript(() => {
       const target = window as unknown as Record<string, unknown>;
       const call = target.__mdflipInvoke as (command: string, args: unknown) => Promise<Reply>;
+      // Channels (`watch_launches`) register their callback here, and are
+      // sent to the backend as "__CHANNEL__:<id>", as `toJSON` gives.
+      const callbacks = new Map<number, (message: unknown) => void>();
+      let nextCallback = 1;
+      target.__mdflipCallback = (id: number, message: unknown) => callbacks.get(id)?.(message);
       target.__TAURI_INTERNALS__ = {
+        transformCallback: (callback: (message: unknown) => void) => {
+          const id = nextCallback++;
+          callbacks.set(id, callback);
+          return id;
+        },
+        unregisterCallback: (id: number) => callbacks.delete(id),
         invoke: async (command: string, args: unknown) => {
-          const reply = await call(command, args ?? {});
+          const reply = await call(command, JSON.parse(JSON.stringify(args ?? {})));
           if ("err" in reply) {
             throw reply.err;
           }
@@ -94,6 +112,8 @@ export class MockBackend {
         return this.showDocument((args as { id?: unknown }).id);
       case "close_document":
         return this.closeDocument((args as { id?: unknown }).id);
+      case "watch_launches":
+        return this.watchLaunches((args as { onLaunch?: unknown }).onLaunch);
       case "get_theme":
         return { ok: this.theme };
       case "set_theme":
@@ -101,6 +121,59 @@ export class MockBackend {
       default:
         return { err: `unknown command ${command}` };
     }
+  }
+
+  /**
+   * The system launches MdFlip with `name`, as `mdflip <name>` or "Open
+   * with" does: the file opens in a tab like the dialog opens it, or a
+   * missing one fails. The UI gets the launch through `watch_launches`,
+   * once it subscribed.
+   */
+  async launch(name: string): Promise<void> {
+    const file = this.files.get(name) ?? { error: "NotFound" };
+    const payload =
+      "error" in file
+        ? { status: "failed", error: { kind: file.error, fileName: name, path: pathOf(name) } }
+        : { status: "opened", document: this.show(name, file) };
+    if (this.launchChannel === null) {
+      this.pendingLaunches.push(payload);
+      return;
+    }
+    await this.sendLaunch(payload);
+  }
+
+  private watchLaunches(channel: unknown): Reply {
+    const id = typeof channel === "string" ? Number(/^__CHANNEL__:(\d+)$/.exec(channel)?.[1]) : NaN;
+    if (!Number.isInteger(id)) {
+      return { err: "invalid channel" };
+    }
+    this.launchChannel = { id, next: 0 };
+    const pending = this.pendingLaunches;
+    this.pendingLaunches = [];
+    void (async () => {
+      for (const payload of pending) {
+        await this.sendLaunch(payload);
+      }
+    })();
+    return { ok: null };
+  }
+
+  private async sendLaunch(message: unknown): Promise<void> {
+    const channel = this.launchChannel;
+    if (channel === null) {
+      return;
+    }
+    const index = channel.next++;
+    await this.page.evaluate(
+      ([id, raw]) => {
+        const send = (window as unknown as Record<string, unknown>).__mdflipCallback as (
+          id: number,
+          message: unknown,
+        ) => void;
+        send(id, raw);
+      },
+      [channel.id, { message, index }] as const,
+    );
   }
 
   private setTheme(choice: unknown): Reply {
