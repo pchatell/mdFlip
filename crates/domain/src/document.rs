@@ -87,6 +87,18 @@ pub fn file_name(path: &Path) -> String {
     )
 }
 
+/// Whether the file has a Markdown extension (`.md`, `.markdown`, any case).
+pub(crate) fn is_markdown(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            MARKDOWN_FILTER
+                .extensions
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
+}
+
 /// The window title: `<file name> - MdFlip`, or `MdFlip` with no document.
 #[must_use]
 pub fn window_title(document: Option<&Document>) -> String {
