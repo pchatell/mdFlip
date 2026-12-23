@@ -1,8 +1,10 @@
 //! MdFlip desktop app: the composition root.
 //!
 //! It opens the main window declared in `tauri.conf.json`, registers the
-//! dialog and opener plugins (used from Rust only) and the IPC commands of `commands`,
-//! and keeps the settings in `settings.json` in the app config folder.
+//! single-instance, dialog and opener plugins (used from Rust only) and the
+//! IPC commands of `commands` and `launch`, keeps the settings in
+//! `settings.json` in the app config folder, and opens the Markdown file the
+//! launch names (`launch`).
 //! The window's capability grants the webview no plugin permission.
 
 // No console window next to the app on Windows release builds.
@@ -10,6 +12,7 @@
 
 mod commands;
 mod dialog;
+mod launch;
 mod opener;
 
 use commands::{NoSettingsFolder, SettingsState};
@@ -28,10 +31,14 @@ fn main() {
 /// Builds the app and runs its event loop until the last window closes.
 fn run() -> tauri::Result<()> {
     tauri::Builder::default()
+        // First, so that a later launch hands over to the running process
+        // before anything else starts (ADR 0014).
+        .plugin(tauri_plugin_single_instance::init(launch::later))
         .plugin(tauri_plugin_dialog::init())
         .plugin(opener::plugin())
         .manage(Mutex::new(Session::new()))
         .manage(commands::OpenDialogGuard::default())
+        .manage(launch::Launches::default())
         .setup(|app| {
             let settings = match app.path().app_config_dir() {
                 Ok(folder) => SettingsState::new(JsonSettingsStore::new(folder.join("settings.json"))),
@@ -41,6 +48,7 @@ fn run() -> tauri::Result<()> {
                 }
             };
             app.manage(settings);
+            launch::first(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -50,7 +58,8 @@ fn run() -> tauri::Result<()> {
             commands::follow_link,
             commands::show_document,
             commands::get_theme,
-            commands::set_theme
+            commands::set_theme,
+            launch::watch_launches
         ])
         .run(tauri::generate_context!())
 }
