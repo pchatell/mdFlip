@@ -7,6 +7,7 @@
 //! - "Render GitHub Flavored Markdown extensions" (issue #19).
 //! - "Display images with relative paths" (issue #21), with the real
 //!   `StdImageStore`.
+//! - "Highlight code blocks in preview" (issue #20).
 
 // cucumber hands captured parameters over by value.
 #![allow(clippy::needless_pass_by_value)]
@@ -339,4 +340,67 @@ fn rest_rendered(world: &mut AcceptanceWorld) {
     ] {
         assert!(html.contains(fragment), "{fragment:?} not found in {html:?}");
     }
+}
+
+// "Highlight code blocks in preview" (issue #20).
+
+/// The code of the fenced block of the sample file.
+const SAMPLE_CODE: &str = "fn main() {\n    let greeting = \"<hello>\";\n    println!(\"{greeting}\");\n}\n";
+
+#[given(expr = "a file with a fenced code block tagged {string}")]
+fn file_with_tagged_block(world: &mut AcceptanceWorld, lang: String) {
+    let markdown = format!("# Code\n\n```{lang}\n{SAMPLE_CODE}```\n");
+    fs::write(world.dir.path().join("document.md"), markdown).unwrap();
+}
+
+/// The block keeps its language class, its tokens are `hl-` spans (the
+/// keyword `fn` and the string each in their own), the text is escaped,
+/// and no inline style is written: the CSP would block it.
+#[then("the code is syntax highlighted")]
+fn syntax_highlighted(world: &mut AcceptanceWorld) {
+    let html = html(world);
+    let start = html
+        .find("<pre><code class=\"language-rust\">")
+        .unwrap_or_else(|| panic!("no rust code block in {html:?}"));
+    let block = &html[start..];
+    let block = &block[..block.find("</code></pre>").expect("the block is closed")];
+    let keyword = token_span(block, "fn");
+    assert!(
+        keyword.contains("hl-storage"),
+        "`fn` is not a keyword: {keyword:?}"
+    );
+    let string = token_span(block, "&lt;hello&gt;");
+    assert!(
+        string.contains("hl-string"),
+        "the literal is not a string: {string:?}"
+    );
+    assert!(!html.contains("style="), "an inline style in {html:?}");
+    let text: String = strip_tags(block);
+    assert_eq!(text, SAMPLE_CODE.replace('<', "&lt;").replace('>', "&gt;"));
+}
+
+/// The opening tag of the innermost `hl-` span right before `token`.
+fn token_span<'h>(block: &'h str, token: &str) -> &'h str {
+    let at = block
+        .find(token)
+        .unwrap_or_else(|| panic!("{token:?} not found in {block:?}"));
+    let open = block[..at]
+        .rfind("<span class=\"hl-")
+        .unwrap_or_else(|| panic!("{token:?} is in no highlighted span: {block:?}"));
+    &block[open..at]
+}
+
+/// The text of an HTML fragment, its tags removed.
+fn strip_tags(html: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text
 }
