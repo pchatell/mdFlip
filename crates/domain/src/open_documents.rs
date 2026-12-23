@@ -88,6 +88,22 @@ impl OpenDocuments {
         Some(&self.entries[index].document)
     }
 
+    /// Closes the document `id` and returns the id now displayed, if any.
+    /// Closing the displayed tab displays its right-hand neighbour, or the
+    /// left-hand one when it was the last of the row; closing another tab
+    /// keeps the displayed one. An id that names no open document changes
+    /// nothing. The ids of closed tabs are not given again.
+    pub fn close(&mut self, id: DocumentId) -> Option<DocumentId> {
+        if let Some(index) = self.index_of(id) {
+            self.entries.remove(index);
+            if self.displayed == Some(id) {
+                let neighbour = self.entries.get(index).or_else(|| self.entries.last());
+                self.displayed = neighbour.map(|entry| entry.id);
+            }
+        }
+        self.displayed
+    }
+
     /// The tab of the file with the canonical path `key`, if it is open.
     #[must_use]
     pub fn find(&self, key: &Path) -> Option<DocumentId> {
@@ -209,6 +225,80 @@ mod tests {
         assert_eq!(documents.show(DocumentId::new(99)), None);
         assert_eq!(documents.get(DocumentId::new(99)), None);
         assert_eq!(documents.displayed_id(), Some(notes));
+    }
+
+    fn ids(documents: &OpenDocuments) -> Vec<DocumentId> {
+        documents.iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn closing_the_displayed_tab_displays_its_right_hand_neighbour() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        let b = open(&mut documents, "b.md").id();
+        let c = open(&mut documents, "c.md").id();
+        documents.show(b);
+
+        assert_eq!(documents.close(b), Some(c));
+        assert_eq!(documents.displayed_id(), Some(c));
+        assert_eq!(ids(&documents), [a, c]);
+    }
+
+    #[test]
+    fn closing_the_displayed_last_tab_displays_its_left_hand_neighbour() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        let b = open(&mut documents, "b.md").id();
+
+        assert_eq!(documents.close(b), Some(a));
+        assert_eq!(documents.displayed().unwrap().file_name(), "a.md");
+        assert_eq!(ids(&documents), [a]);
+    }
+
+    #[test]
+    fn closing_another_tab_keeps_the_displayed_one() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        let b = open(&mut documents, "b.md").id();
+
+        assert_eq!(documents.close(a), Some(b));
+        assert_eq!(documents.displayed_id(), Some(b));
+        assert_eq!(documents.get(a), None);
+        assert_eq!(documents.find(Path::new("a.md")), None);
+    }
+
+    #[test]
+    fn closing_the_only_tab_leaves_nothing_displayed() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+
+        assert_eq!(documents.close(a), None);
+        assert!(documents.is_empty());
+        assert_eq!(documents.displayed(), None);
+        assert_eq!(documents.close(a), None);
+    }
+
+    #[test]
+    fn closing_an_unknown_tab_changes_nothing() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        let b = open(&mut documents, "b.md").id();
+
+        assert_eq!(documents.close(DocumentId::new(99)), Some(b));
+        assert_eq!(ids(&documents), [a, b]);
+    }
+
+    #[test]
+    fn a_closed_file_opened_again_gets_a_new_id() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        let b = open(&mut documents, "b.md").id();
+        documents.close(b);
+
+        let again = open(&mut documents, "b.md");
+        assert!(matches!(again, Opened::New(_)));
+        assert_ne!(again.id(), b);
+        assert_ne!(again.id(), a);
     }
 
     #[test]

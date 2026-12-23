@@ -8,7 +8,10 @@ import {
 } from "./document";
 import {
   adjacentTab,
+  afterClose,
   afterShow,
+  closeShortcut,
+  forgetPosition,
   focusedTabStep,
   positionOf,
   rememberPosition,
@@ -164,5 +167,71 @@ describe("reading positions", () => {
     const after = rememberPosition(before, 1, -12);
     expect(positionOf(after, 1)).toBe(0);
     expect(before.size).toBe(0);
+  });
+});
+
+describe("closing a tab", () => {
+  const three: Screen = { documents: [notes, todo, other], displayed: 2, error: null };
+
+  it("displays the right-hand neighbour of the displayed tab closed", () => {
+    expect(afterClose(three, 2)).toEqual({ documents: [notes, other], displayed: 3, error: null });
+  });
+
+  it("displays the left-hand neighbour when the displayed tab was the last", () => {
+    const screen: Screen = { documents: [notes, todo], displayed: 2, error: null };
+    expect(afterClose(screen, 2)).toEqual({ documents: [notes], displayed: 1, error: null });
+  });
+
+  it("keeps the displayed tab when another one closes", () => {
+    expect(afterClose(three, 1)).toEqual({ documents: [todo, other], displayed: 2, error: null });
+  });
+
+  it("leaves nothing displayed once the last document closes", () => {
+    const screen: Screen = { documents: [notes], displayed: 1, error: null };
+    expect(afterClose(screen, 1)).toEqual(emptyScreen);
+  });
+
+  it("ignores an id that names no open document", () => {
+    expect(afterClose(three, 9)).toBe(three);
+    expect(afterClose(emptyScreen, 1)).toBe(emptyScreen);
+  });
+
+  it("clears a message about an earlier open", () => {
+    expect(afterClose({ ...three, error: "oops" }, 1).error).toBeNull();
+  });
+
+  it("forgets the reading position of the tab closed", () => {
+    const positions = rememberPosition(rememberPosition(new Map(), 1, 480), 2, 90);
+    const after = forgetPosition(positions, 1);
+    expect(positionOf(after, 1)).toBe(0);
+    expect(positionOf(after, 2)).toBe(90);
+    expect(positionOf(positions, 1)).toBe(480);
+  });
+});
+
+describe("the close shortcut", () => {
+  const key = (
+    key: string,
+    mods: Partial<Record<"ctrlKey" | "shiftKey" | "altKey" | "metaKey", boolean>> = {},
+  ) => ({
+    key,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...mods,
+  });
+
+  it("is Ctrl+W, whatever the case of the key", () => {
+    expect(closeShortcut(key("w", { ctrlKey: true }))).toBe(true);
+    expect(closeShortcut(key("W", { ctrlKey: true }))).toBe(true);
+  });
+
+  it("is not W alone nor with another modifier", () => {
+    expect(closeShortcut(key("w"))).toBe(false);
+    expect(closeShortcut(key("w", { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(closeShortcut(key("w", { ctrlKey: true, altKey: true }))).toBe(false);
+    expect(closeShortcut(key("w", { ctrlKey: true, metaKey: true }))).toBe(false);
+    expect(closeShortcut(key("Tab", { ctrlKey: true }))).toBe(false);
   });
 });

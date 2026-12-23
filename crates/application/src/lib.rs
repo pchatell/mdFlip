@@ -4,6 +4,7 @@
 //! as traits implemented by `mdflip-infrastructure`. Depends only on
 //! `mdflip-domain`. See `docs/architecture.md`.
 
+mod close_document;
 mod follow_link;
 mod open_document;
 mod ports;
@@ -13,6 +14,7 @@ mod session;
 mod show_document;
 mod theme;
 
+pub use close_document::CloseDocument;
 pub use follow_link::{FollowLink, FollowedLink};
 pub use open_document::{ChosenDocument, OpenDocument, OpenFailure, ShownDocument};
 pub use ports::{

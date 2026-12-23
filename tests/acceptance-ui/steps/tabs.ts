@@ -1,5 +1,6 @@
 // Steps of the `files` epic, on the UI with the backend mocked.
 // - "Read several documents in tabs" (issue #91).
+// - "Close a tab" (issue #92).
 // "Given {string} is open" is in steps/layout.ts (issue #32) and "When I
 // open {string}" in steps/files.ts: it opens through More options > Open…
 // in the window already loaded.
@@ -111,10 +112,17 @@ When("I press {string}", async ({ page }, keys: string) => {
   await page.keyboard.press(keys.replace(/\bCtrl\b/g, "Control"));
 });
 
+// From two open documents on, its tab is selected; a document left alone
+// after a close (#92) has no tab bar, only its file name in the header.
 Then("I see the content of {string}", async ({ page, backend }, name: string) => {
   await expectContentOf(page, name);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+  if (backend.tabNames().length > 1) {
+    await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+  } else {
+    await expect(page.getByRole("tablist")).toHaveCount(0);
+    await expect(page.getByRole("banner")).toContainText(name);
+  }
   // The backend knows which tab is displayed: it names it in the window title.
   await expect.poll(() => backend.displayedName()).toBe(name);
 });
@@ -142,4 +150,63 @@ Then("the section {string} is in view", async ({ page }, section: string) => {
 Then("there are still {int} tabs", async ({ page, backend }, count: number) => {
   await expect(tabList(page).getByRole("tab")).toHaveCount(count);
   expect(backend.tabNames()).toHaveLength(count);
+});
+
+/** The close button of the tab `name`. */
+const closeButton = (page: Page, name: string) =>
+  tabList(page).getByRole("button", { name: `Close ${name}`, exact: true });
+
+/** The tab `name` is gone, on screen and in the backend. */
+async function expectClosed(page: Page, backend: MockBackend, name: string) {
+  await expect(page.getByRole("tab", { name, exact: true })).toHaveCount(0);
+  await expect.poll(() => backend.tabNames()).not.toContain(name);
+}
+
+Given("only {string} is open", async ({ page, backend }, name: string) => {
+  await openDocument(page, backend, name, false);
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  expect(backend.tabNames()).toEqual([name]);
+});
+
+// The displayed tab closes with its close button; any other one with a
+// middle click, the other way a tab closes (docs/style-guide.md, "Tabs").
+When("I close the tab {string}", async ({ page, backend }, name: string) => {
+  const target = tab(page, name);
+  if ((await target.getAttribute("aria-selected")) === "true") {
+    await expect(closeButton(page, name)).toHaveAttribute("title", "Close (Ctrl+W)");
+    await closeButton(page, name).click();
+  } else {
+    await target.click({ button: "middle" });
+  }
+  await expectClosed(page, backend, name);
+});
+
+// With one document left, the header goes back to its file name.
+Then("I still see the content of {string}", async ({ page, backend }, name: string) => {
+  await expectContentOf(page, name);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  await expect(page.getByRole("banner")).toContainText(name);
+  expect(backend.displayedName()).toBe(name);
+});
+
+Then("the tab {string} is closed", async ({ page, backend }, name: string) => {
+  await expectClosed(page, backend, name);
+  const left = backend.tabNames();
+  expect(left).toHaveLength(1);
+  await expectContentOf(page, left[0] ?? "?");
+  await expect.poll(() => backend.displayedName()).toBe(left[0]);
+});
+
+// The empty state; Ctrl+W there does nothing (issue #92, Notes).
+Then("I see {string}", async ({ page, backend }, text: string) => {
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  await expect(preview(page)).toHaveCount(0);
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  expect(backend.tabNames()).toHaveLength(0);
+  expect(backend.displayedName()).toBeNull();
+  const commands = backend.commands.length;
+  await page.keyboard.press("Control+w");
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  expect(backend.commands.slice(commands)).not.toContain("close_document");
 });

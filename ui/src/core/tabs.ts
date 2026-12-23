@@ -1,7 +1,8 @@
 /**
  * The tabs of the open documents (docs/style-guide.md, "Tabs"; ADR 0014):
- * when the tab bar shows, which tab the keyboard moves to, the label of
- * each tab, and the reading position each tab keeps.
+ * when the tab bar shows, which tab the keyboard moves to, which one a
+ * close displays, the label of each tab, and the reading position each tab
+ * keeps.
  */
 import type { OpenedDocument, Screen } from "./document";
 import { fileNameOf } from "./recent-files";
@@ -20,6 +21,27 @@ export function afterShow(screen: Screen, id: number): Screen {
     return screen;
   }
   return { ...screen, displayed: id, error: null };
+}
+
+/**
+ * The screen once the tab `id` is closed (#92). Closing the displayed tab
+ * displays its right-hand neighbour, or the left-hand one when it was the
+ * last of the row, or nothing once no document is left; closing another
+ * tab keeps the displayed one. The backend applies the same rule for the
+ * window title. An id that names no open document changes nothing. A
+ * message about an earlier open goes away.
+ */
+export function afterClose(screen: Screen, id: number): Screen {
+  const index = screen.documents.findIndex((document) => document.id === id);
+  if (index < 0) {
+    return screen;
+  }
+  const documents = screen.documents.filter((document) => document.id !== id);
+  const displayed =
+    screen.displayed === id
+      ? ((documents[index] ?? documents.at(-1))?.id ?? null)
+      : screen.displayed;
+  return { documents, displayed, error: null };
 }
 
 /**
@@ -54,6 +76,17 @@ export function shortcutStep(event: TabKey): 1 | -1 | null {
     return null;
   }
   return event.shiftKey ? -1 : 1;
+}
+
+/** Whether a keyboard event is Ctrl+W, which closes the displayed tab. */
+export function closeShortcut(event: TabKey): boolean {
+  return (
+    event.key.toLowerCase() === "w" &&
+    event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
 }
 
 /**
@@ -112,4 +145,11 @@ export function rememberPosition(
 /** Where to scroll the tab `id` back to: its top when never left. */
 export function positionOf(positions: ReadingPositions, id: number): number {
   return positions.get(id) ?? 0;
+}
+
+/** `positions` without the tab `id`, once it is closed. */
+export function forgetPosition(positions: ReadingPositions, id: number): ReadingPositions {
+  const next = new Map(positions);
+  next.delete(id);
+  return next;
 }
