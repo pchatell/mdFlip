@@ -4,7 +4,8 @@
 //! single-instance, dialog and opener plugins (used from Rust only) and the
 //! IPC commands of `commands` and `launch`, keeps the settings in
 //! `settings.json` in the app config folder, and opens the Markdown file the
-//! launch names (`launch`).
+//! launch names (`launch`). It loads the code highlighting grammars on a
+//! background thread at startup.
 //! The window's capability grants the webview no plugin permission.
 
 // No console window next to the app on Windows release builds.
@@ -40,6 +41,9 @@ fn run() -> tauri::Result<()> {
         .manage(commands::OpenDialogGuard::default())
         .manage(launch::Launches::default())
         .setup(|app| {
+            // The code highlighting grammars load off the main thread, while
+            // the window opens (ADR 0015).
+            std::thread::spawn(mdflip_infrastructure::warm_up_highlighting);
             let settings = match app.path().app_config_dir() {
                 Ok(folder) => SettingsState::new(JsonSettingsStore::new(folder.join("settings.json"))),
                 Err(error) => {
