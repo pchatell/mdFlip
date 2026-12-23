@@ -142,6 +142,54 @@ mod tests {
     }
 
     #[test]
+    fn markdown_files_are_associated_with_mdflip_as_a_viewer() {
+        // The installers register MdFlip as a handler of `.md` and `.markdown`
+        // (#36): a ProgId per extension in the `.msi`, `MimeType=` in the
+        // `.deb` menu entry. The launch path of #12 opens the file.
+        let config = read_json("tauri.conf.json");
+        let associations = config["bundle"]["fileAssociations"]
+            .as_array()
+            .expect("file associations");
+        assert_eq!(
+            associations.len(),
+            1,
+            "one entry, so `MimeType=` lists text/markdown once"
+        );
+        let markdown = &associations[0];
+        assert_eq!(markdown["ext"], serde_json::json!(["md", "markdown"]));
+        assert_eq!(markdown["mimeType"], "text/markdown");
+        assert_eq!(markdown["role"], "Viewer");
+        assert_eq!(markdown["description"], "Markdown document");
+    }
+
+    #[test]
+    fn the_deb_gives_markdown_files_the_mdflip_document_icon() {
+        // Linux file managers take a file's icon from the MIME database, so
+        // the `.deb` names an icon for text/markdown and installs it (#36).
+        let config = read_json("tauri.conf.json");
+        let files = config["bundle"]["linux"]["deb"]["files"]
+            .as_object()
+            .expect("deb files");
+        let icon = "/usr/share/icons/hicolor/scalable/mimetypes/mdflip-markdown.svg";
+        let mime = "/usr/share/mime/packages/mdflip.xml";
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[icon], "icons/markdown-document.svg");
+        assert_eq!(files[mime], "packaging/linux/mdflip-mime.xml");
+
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let svg = std::fs::read_to_string(manifest.join("icons/markdown-document.svg"))
+            .expect("document icon readable");
+        assert!(svg.starts_with("<svg "), "the document icon is an SVG");
+        let xml = std::fs::read_to_string(manifest.join("packaging/linux/mdflip-mime.xml"))
+            .expect("MIME package readable");
+        assert!(xml.contains(r#"<mime-type type="text/markdown">"#));
+        assert!(
+            xml.contains(r#"<icon name="mdflip-markdown"/>"#),
+            "icon name matches the installed file"
+        );
+    }
+
+    #[test]
     fn the_default_capability_grants_nothing() {
         let capability = read_json("capabilities/default.json");
         assert_eq!(capability["windows"], serde_json::json!(["main"]));

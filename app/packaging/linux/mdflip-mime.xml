@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installed by the MdFlip .deb in /usr/share/mime/packages (#36, ADR 0015).
+     It gives Markdown files the MdFlip document icon in the file manager.
+     The type itself, with its *.md and *.markdown globs, comes from
+     shared-mime-info. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/markdown">
+    <icon name="mdflip-markdown"/>
+  </mime-type>
+</mime-info>
