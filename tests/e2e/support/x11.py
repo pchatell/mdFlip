@@ -5,6 +5,9 @@ Usage:
   x11.py titles          print the title of each viewable top-level window
   x11.py close <title>   send WM_DELETE_WINDOW to the windows with that title,
                          the message a window manager sends on the close button
+  x11.py blur            take the keyboard focus off every window
+  x11.py focused         print the title of the top-level window that has the
+                         keyboard focus, nothing when none has it
 
 The e2e runs under xvfb without a window manager, so top-level windows are
 direct children of the root window. The structure layouts follow Xlib.h.
@@ -97,6 +100,13 @@ def load_xlib():
         ctypes.c_long,
         ctypes.POINTER(XEvent),
     ]
+    xlib.XSetInputFocus.argtypes = [ctypes.c_void_p, Window, ctypes.c_int, ctypes.c_ulong]
+    xlib.XGetInputFocus.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(Window),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+    xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
     xlib.XFree.argtypes = [ctypes.c_void_p]
     xlib.XFlush.argtypes = [ctypes.c_void_p]
     xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
@@ -156,6 +166,51 @@ def close(xlib, display, title):
     return sent
 
 
+def parent_of(xlib, display, window):
+    """The parent of a window, or None for the root window."""
+    root_return, parent_return = Window(), Window()
+    children = ctypes.POINTER(Window)()
+    count = ctypes.c_uint()
+    if not xlib.XQueryTree(
+        display,
+        window,
+        ctypes.byref(root_return),
+        ctypes.byref(parent_return),
+        ctypes.byref(children),
+        ctypes.byref(count),
+    ):
+        return None
+    if children:
+        xlib.XFree(children)
+    if window == root_return.value:
+        return None
+    return parent_return.value
+
+
+def focused(xlib, display):
+    """Title of the top-level window holding the focus, or None."""
+    window, revert = Window(), ctypes.c_int()
+    xlib.XGetInputFocus(display, ctypes.byref(window), ctypes.byref(revert))
+    root = xlib.XDefaultRootWindow(display)
+    current = window.value
+    # 0 is None and 1 PointerRoot: no window has the focus.
+    if current in (0, 1, root):
+        return None
+    titles = dict(top_level_windows(xlib, display))
+    while current is not None and current not in titles:
+        current = parent_of(xlib, display, current)
+        if current == root:
+            return None
+    return titles.get(current)
+
+
+def blur(xlib, display):
+    """Give the focus to no window (None), as when another app has it."""
+    revert_to_none = 0
+    xlib.XSetInputFocus(display, 0, revert_to_none, 0)  # CurrentTime
+    xlib.XSync(display, 0)
+
+
 def main(argv):
     xlib = load_xlib()
     display = xlib.XOpenDisplay(None)
@@ -165,6 +220,14 @@ def main(argv):
     try:
         if argv[1:] == ["titles"]:
             for _, title in top_level_windows(xlib, display):
+                print(title)
+            return 0
+        if argv[1:] == ["blur"]:
+            blur(xlib, display)
+            return 0
+        if argv[1:] == ["focused"]:
+            title = focused(xlib, display)
+            if title is not None:
                 print(title)
             return 0
         if len(argv) == 3 and argv[1] == "close":
