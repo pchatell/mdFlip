@@ -25,7 +25,7 @@ Prepare two files, `notes.md` and `notes.markdown`, each with a `# Notes` headin
 
 The installers register MdFlip as a handler; the default app is the user's choice, made in the step above.
 
-- [ ] **Windows**: in File Explorer, `notes.md` shows the MdFlip icon on a page, and its *Type* column reads "Markdown document".
+- [ ] **Windows**: in File Explorer, `notes.md` shows the MdFlip icon on a page, and its *Type* column reads "Markdown document". This item checks an assumption of ADR 0015 that no test covers: Explorer draws the program icon for a ProgId with no `DefaultIcon`. If `notes.md` shows a generic icon instead, open a follow-up ticket for a WiX fragment that writes `DefaultIcon`, and handle the release as below.
 - [ ] **Linux**: in the file manager (Files on Ubuntu), `notes.md` shows the MdFlip document icon (a page with the blue MdFlip mark). If it still shows the old icon, log out and back in once, then check again.
 
 ## Then
