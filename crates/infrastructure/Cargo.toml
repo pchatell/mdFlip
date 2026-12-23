@@ -18,7 +18,9 @@ comrak = { version = "1", default-features = false, features = ["syntect-fancy"]
 ammonia = "4"
 # The syntect 5 that comrak's `syntect-fancy` pulls in, named here because
 # comrak does not re-export it and the highlighter adapter needs its syntax
-# set (ADR 0015). No crate is added to the lockfile.
+# set (ADR 0015). Cargo unifies it with comrak's, so this line adds no crate
+# beyond those `syntect-fancy` already brings (bincode, fancy-regex, syntect,
+# yaml-rust).
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "html", "regex-fancy"] }
 
 [dev-dependencies]
