@@ -66,6 +66,11 @@ impl Session {
             document,
         })
     }
+
+    /// Closes the open document `id`; returns the id now displayed, if any.
+    pub(crate) fn close(&mut self, id: DocumentId) -> Option<DocumentId> {
+        self.documents.close(id)
+    }
 }
 
 #[cfg(test)]
@@ -119,5 +124,17 @@ mod tests {
         assert!(session.show(DocumentId::new(a.get() + 1)).is_none());
         assert_eq!(session.current_id(), Some(a));
         assert_eq!(session.window_title(), "a.md - MdFlip");
+    }
+
+    #[test]
+    fn closing_the_displayed_tab_shows_its_neighbour_in_the_title() {
+        let mut session = Session::new();
+        let a = session.open(chosen("a.md", "a")).id;
+        let b = session.open(chosen("b.md", "b")).id;
+
+        assert_eq!(session.close(b), Some(a));
+        assert_eq!(session.window_title(), "a.md - MdFlip");
+        assert_eq!(session.close(a), None);
+        assert_eq!(session.window_title(), "MdFlip");
     }
 }
