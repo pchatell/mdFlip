@@ -1,7 +1,8 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014). Images are inlined in
+//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014, `close_document`
+//! delivered by #92). Images are inlined in
 //! the `html` field of the open payloads, whose shape is unchanged (#77,
 //! ADR 0012).
 //! Payloads are camelCase JSON.
@@ -9,9 +10,9 @@
 use crate::dialog::DialogPicker;
 use crate::opener::OpenerPlugin;
 use mdflip_application::{
-    ChooseTheme, ChosenDocument, ExternalOpener, FollowLink, FollowedLink, GetTheme, ListRecentFiles,
-    OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure, RecordRecentFile, RenderPreview,
-    RenderedHtml, Session, SettingsError, SettingsStore, ShowDocument,
+    ChooseTheme, ChosenDocument, CloseDocument, ExternalOpener, FollowLink, FollowedLink, GetTheme,
+    ListRecentFiles, OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure, RecordRecentFile,
+    RenderPreview, RenderedHtml, Session, SettingsError, SettingsStore, ShowDocument,
 };
 use mdflip_domain::{Document, DocumentError, DocumentId, Settings, ThemeChoice};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore, StdImageStore};
@@ -25,7 +26,8 @@ use tauri::{Manager as _, State, WebviewWindow};
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDocument {
-    /// Names the tab of the document in `follow_link` and `show_document`.
+    /// Names the tab of the document in `follow_link`, `show_document` and
+    /// `close_document`.
     pub id: u64,
     pub path: String,
     pub file_name: String,
@@ -295,6 +297,25 @@ fn show_tab(session: &Mutex<Session>, id: DocumentId) -> Option<String> {
     let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
     ShowDocument::new().execute(&mut session, id)?;
     Some(session.window_title())
+}
+
+/// `close_document(id)`: closes the open document `id` and sets the window
+/// title for the document now displayed: the right-hand neighbour of the
+/// displayed tab closed, else its left-hand one, the same one when another
+/// tab was closed, none once the last is closed. The UI applies the same
+/// rule to the tabs it holds. An unknown `id` is ignored.
+// Tauri hands `State` over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn close_document(window: WebviewWindow, session: State<'_, Mutex<Session>>, id: u64) {
+    set_title(&window, &close_tab(&session, DocumentId::new(id)));
+}
+
+/// Closes the tab `id`; the new window title.
+fn close_tab(session: &Mutex<Session>, id: DocumentId) -> String {
+    let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+    CloseDocument::new().execute(&mut session, id);
+    session.window_title()
 }
 
 fn set_title(window: &WebviewWindow, title: &str) {
@@ -585,6 +606,31 @@ mod tests {
         assert_eq!(show_tab(&session, a), Some("a.md - MdFlip".to_owned()));
         assert_eq!(show_tab(&session, DocumentId::new(99)), None);
         assert_eq!(session.lock().unwrap().current_id(), Some(a));
+    }
+
+    #[test]
+    fn closing_tabs_gives_the_title_of_the_document_left() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        for name in ["a.md", "b.md"] {
+            fs::write(dir.path().join(name), format!("# {name}")).unwrap();
+        }
+        let session = Mutex::new(Session::new());
+        let (a, b) = {
+            let mut session = session.lock().unwrap();
+            let a = read_recent_or_record(&store, &dir.path().join("a.md"))
+                .show(&mut session)
+                .id;
+            let b = read_recent_or_record(&store, &dir.path().join("b.md"))
+                .show(&mut session)
+                .id;
+            (a, b)
+        };
+        assert_eq!(close_tab(&session, DocumentId::new(99)), "b.md - MdFlip");
+        assert_eq!(close_tab(&session, b), "a.md - MdFlip");
+        assert_eq!(show_tab(&session, b), None);
+        assert_eq!(close_tab(&session, a), "MdFlip");
+        assert_eq!(session.lock().unwrap().current_id(), None);
     }
 
     /// Records `path` in the recent files, then reads it as a recent file.
