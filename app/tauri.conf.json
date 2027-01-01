@@ -42,14 +42,6 @@
         "role": "Viewer"
       }
     ],
-    "linux": {
-      "deb": {
-        "files": {
-          "/usr/share/mime/packages/mdflip.xml": "packaging/linux/mdflip-mime.xml",
-          "/usr/share/icons/hicolor/scalable/mimetypes/mdflip-markdown.svg": "icons/markdown-document.svg"
-        }
-      }
-    },
     "windows": {
       "wix": { "upgradeCode": "af71dbfe-82c5-57a6-911c-c690ff403a56" }
     }

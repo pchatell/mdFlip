@@ -167,29 +167,15 @@ mod tests {
     }
 
     #[test]
-    fn the_deb_gives_markdown_files_the_mdflip_document_icon() {
-        // Linux file managers take a file's icon from the MIME database, so
-        // the `.deb` names an icon for text/markdown and installs it (#36).
+    fn the_deb_leaves_the_icon_of_markdown_files_to_the_system() {
+        // The MdFlip icon is for Markdown files only once the user makes
+        // MdFlip their default app (#36). Linux file managers take a file's
+        // icon from the MIME database, one icon per type whatever the default
+        // app, so the `.deb` installs no MIME package and no mimetype icon.
         let config = read_json("tauri.conf.json");
-        let files = config["bundle"]["linux"]["deb"]["files"]
-            .as_object()
-            .expect("deb files");
-        let icon = "/usr/share/icons/hicolor/scalable/mimetypes/mdflip-markdown.svg";
-        let mime = "/usr/share/mime/packages/mdflip.xml";
-        assert_eq!(files.len(), 2);
-        assert_eq!(files[icon], "icons/markdown-document.svg");
-        assert_eq!(files[mime], "packaging/linux/mdflip-mime.xml");
-
-        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let svg = std::fs::read_to_string(manifest.join("icons/markdown-document.svg"))
-            .expect("document icon readable");
-        assert!(svg.starts_with("<svg "), "the document icon is an SVG");
-        let xml = std::fs::read_to_string(manifest.join("packaging/linux/mdflip-mime.xml"))
-            .expect("MIME package readable");
-        assert!(xml.contains(r#"<mime-type type="text/markdown">"#));
         assert!(
-            xml.contains(r#"<icon name="mdflip-markdown"/>"#),
-            "icon name matches the installed file"
+            config["bundle"]["linux"]["deb"]["files"].is_null(),
+            "no file overrides the system icon of text/markdown"
         );
     }
 
