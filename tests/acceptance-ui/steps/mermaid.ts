@@ -153,14 +153,18 @@ const nodeColour = (page: Page) =>
       return { fill: style.fill, stroke: style.stroke };
     });
 
-/** Checks the preview shows the flowchart, drawn once, in `name` colours. */
+/**
+ * Checks the preview shows the flowchart, drawn once, in `name` colours.
+ * It first waits for the block to be drawn in `name`: until then a redraw
+ * may replace the SVG being measured.
+ */
 async function flowchartIn(page: Page, name: Appearance) {
+  await expect(preview(page).locator("pre.mermaid")).toHaveAttribute("data-drawn", name);
   const svg = drawn(page);
   await expect(svg).toHaveCount(1);
+  await expect.poll(() => nodeColour(page)).toEqual(nodeColours[name]);
   await isDrawn(svg, "flowchart");
   await expect(svg).toHaveAttribute("id", /^mermaid-diagram-\d+$/);
-  await expect.poll(() => nodeColour(page)).toEqual(nodeColours[name]);
-  await expect(preview(page).locator("pre.mermaid")).toHaveAttribute("data-drawn", name);
 }
 
 /** The app in `name`: light from the system appearance, dark chosen in the menu. */
