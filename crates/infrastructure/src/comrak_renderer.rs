@@ -1,8 +1,12 @@
 //! The Markdown renderer: `comrak` for standard Markdown, then `ammonia` to remove
 //! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010,
-//! ADR 0012, ADR 0013), with fenced code highlighted by `syntect` (ADR 0015).
+//! ADR 0012, ADR 0013), with fenced code highlighted by `syntect` (ADR 0015)
+//! and `mermaid` fences kept as source for the view to draw (ADR 0016).
 
-use comrak::adapters::{HeadingAdapter, HeadingMeta, SyntaxHighlightMeta, SyntaxHighlighterAdapter};
+use comrak::adapters::{
+    CodefenceMeta, CodefenceRendererAdapter, HeadingAdapter, HeadingMeta, SyntaxHighlightMeta,
+    SyntaxHighlighterAdapter,
+};
 use comrak::html::{ChildRendering, escape, format_node_default, write_opening_tag};
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Anchorizer, Arena, Options, create_formatter, options::Plugins};
@@ -27,13 +31,18 @@ pub const IMAGE_PLACEHOLDER_CLASS: &str = "image-placeholder";
 /// coloured by `ui/src/views/preview.css` (ADR 0015).
 pub const HIGHLIGHT_CLASS_PREFIX: &str = "hl-";
 
+/// Language of a fenced block drawn as a diagram, and class of the `pre`
+/// that holds its source for the view to draw with Mermaid (ADR 0016).
+pub const MERMAID_CLASS: &str = "mermaid";
+
 /// Prefix of the class `comrak` gives the `code` of a fenced block with a
 /// language (`language-rust`).
 const LANGUAGE_CLASS_PREFIX: &str = "language-";
 
 /// The sanitizer: `ammonia`'s defaults, plus `id` on headings, always
 /// prefixed with [`HEADING_ID_PREFIX`], `class` on `span` (the image
-/// placeholder and the highlighted tokens) and on `code` (its language),
+/// placeholder and the highlighted tokens), on `code` (its language) and on
+/// `pre` (a Mermaid block),
 /// `data:image/...` URLs on `img src` only (ADR 0012), and the inert task
 /// checkbox: an `<input>` that keeps only `checked`, and is always
 /// `type="checkbox"` and `disabled` whatever it came with (ADR 0013).
@@ -46,6 +55,7 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     builder.id_prefix(Some(HEADING_ID_PREFIX));
     builder.add_tag_attributes("span", ["class"]);
     builder.add_tag_attributes("code", ["class"]);
+    builder.add_tag_attributes("pre", ["class"]);
     builder.add_url_schemes(["data"]);
     builder.attribute_filter(filter_attribute);
     builder
@@ -80,12 +90,14 @@ fn filter_attribute<'u>(element: &str, attribute: &str, value: &'u str) -> Optio
 
 /// Keeps, of a `class` attribute, the image placeholder and the
 /// [`HIGHLIGHT_CLASS_PREFIX`] classes on a `span`, and one
-/// [`LANGUAGE_CLASS_PREFIX`] class on a `code`. Drops the attribute when
+/// [`LANGUAGE_CLASS_PREFIX`] class on a `code`, and [`MERMAID_CLASS`] on a
+/// `pre`. Drops the attribute when
 /// none is left.
 fn only_own_classes<'u>(element: &str, value: &'u str) -> Option<Cow<'u, str>> {
     let own = |class: &&str| match element {
         "span" => class == &IMAGE_PLACEHOLDER_CLASS || is_highlight_class(class),
         "code" => class.len() > LANGUAGE_CLASS_PREFIX.len() && class.starts_with(LANGUAGE_CLASS_PREFIX),
+        "pre" => class == &MERMAID_CLASS,
         _ => false,
     };
     let kept: Vec<&str> = value.split_ascii_whitespace().filter(own).collect();
@@ -200,11 +212,24 @@ impl SyntaxHighlighterAdapter for CodeHighlighter {
     }
 }
 
+/// Writes a `mermaid` fence as `<pre class="mermaid">` holding its source,
+/// escaped, with no `code` and no highlighting: the view draws it (ADR 0016).
+struct MermaidBlock;
+
+impl CodefenceRendererAdapter for MermaidBlock {
+    fn write(&self, output: &mut dyn fmt::Write, codefence: &CodefenceMeta<'_>) -> fmt::Result {
+        write!(output, "<pre class=\"{MERMAID_CLASS}\">")?;
+        escape(output, codefence.code)?;
+        output.write_str("</pre>\n")
+    }
+}
+
 /// Renders standard Markdown with `comrak` and sanitizes the result with `ammonia`.
 ///
 /// Tables, task lists, strikethrough and autolinks are on; footnotes and
 /// shortcodes are off. Fenced code blocks are highlighted as
-/// [`CodeHighlighter`] says. Raw HTML in the Markdown is dropped by `comrak` already, and
+/// [`CodeHighlighter`] says, except `mermaid` ones, kept as source by
+/// [`MermaidBlock`]. Raw HTML in the Markdown is dropped by `comrak` already, and
 /// `ammonia` removes scripts, event attributes and `javascript:` links
 /// from whatever comes out, as a second barrier.
 ///
@@ -231,6 +256,10 @@ impl MarkdownRenderer for ComrakRenderer {
         let mut plugins = Plugins::default();
         plugins.render.heading_adapter = Some(&headings);
         plugins.render.codefence_syntax_highlighter = Some(&CodeHighlighter);
+        plugins
+            .render
+            .codefence_renderers
+            .insert(MERMAID_CLASS.to_owned(), &MermaidBlock);
         let mut html = String::new();
         // Writing to a `String` cannot fail.
         let _ = ImageFormatter::format_document_with_plugins(root, &OPTIONS, &mut html, &plugins, shown);
@@ -713,5 +742,94 @@ mod tests {
     fn raw_html_in_the_markdown_gets_no_class() {
         let html = render("<span class=\"hl-keyword\">x</span> and <code class=\"language-rust\">y</code>\n");
         assert!(!html.contains("class="), "{html:?}");
+    }
+
+    /// A small diagram of each type the story names, as a reader writes it.
+    const DIAGRAMS: [(&str, &str); 5] = [
+        ("flowchart", "flowchart TD\n    A[Start] --> B{Ok?}\n"),
+        ("sequence", "sequenceDiagram\n    Alice->>Bob: Hi <Bob> & co\n"),
+        ("class", "classDiagram\n    Animal <|-- Duck\n"),
+        (
+            "gantt",
+            "gantt\n    title Plan\n    section A\n    Task :a1, 2026-01-01, 3d\n",
+        ),
+        ("state", "stateDiagram-v2\n    [*] --> Still\n"),
+    ];
+
+    /// The HTML expected for a Mermaid block of `source`: its escaped text
+    /// in a `pre` with the `mermaid` class, no `code`, no highlighting.
+    fn mermaid_block(source: &str) -> String {
+        let escaped = source
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        format!("<pre class=\"{MERMAID_CLASS}\">{escaped}</pre>\n")
+    }
+
+    #[test]
+    fn a_mermaid_block_is_kept_as_escaped_source_for_the_view() {
+        for (kind, source) in DIAGRAMS {
+            assert_eq!(
+                render(&format!("```mermaid\n{source}```\n")),
+                mermaid_block(source),
+                "{kind} diagram"
+            );
+        }
+    }
+
+    #[test]
+    fn several_mermaid_blocks_stay_in_document_order() {
+        let [(_, first), (_, second), (_, third), ..] = DIAGRAMS;
+        let html = render(&format!(
+            "# Diagrams\n\n```mermaid\n{first}```\n\ntext\n\n```mermaid\n{second}```\n\n```mermaid\n{third}```\n"
+        ));
+        assert_eq!(
+            html,
+            format!(
+                "<h1 id=\"user-content-diagrams\">Diagrams</h1>\n{}<p>text</p>\n{}{}",
+                mermaid_block(first),
+                mermaid_block(second),
+                mermaid_block(third)
+            )
+        );
+    }
+
+    #[test]
+    fn a_mermaid_block_cannot_break_out_of_its_pre() {
+        let html = render("```mermaid\n</pre><script>alert(1)</script><img src=x onerror=alert(1)>\n```\n");
+        assert_eq!(
+            html,
+            "<pre class=\"mermaid\">&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;\n</pre>\n"
+        );
+    }
+
+    #[test]
+    fn only_a_mermaid_fence_becomes_a_diagram() {
+        for info in ["Mermaid", "mermaidjs", "text"] {
+            let html = render(&format!("```{info}\ngraph TD\n```\n"));
+            assert!(html.starts_with("<pre><code"), "{info:?} gave {html:?}");
+            assert!(!html.contains("class=\"mermaid\""), "{info:?} gave {html:?}");
+        }
+        assert_eq!(
+            render("```mermaid title\ngraph TD\n```\n"),
+            mermaid_block("graph TD\n")
+        );
+    }
+
+    #[test]
+    fn the_mermaid_class_is_kept_on_pre_only() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        assert_eq!(
+            clean("<pre class=\"mermaid evil\" style=\"x\">a</pre>"),
+            "<pre class=\"mermaid\">a</pre>"
+        );
+        assert_eq!(clean("<pre class=\"evil\">a</pre>"), "<pre>a</pre>");
+        for tag in ["span", "code", "p", "div"] {
+            assert_eq!(
+                clean(&format!("<{tag} class=\"mermaid\">a</{tag}>")),
+                SANITIZER.clean(&format!("<{tag}>a</{tag}>")).to_string(),
+                "{tag}"
+            );
+        }
     }
 }
