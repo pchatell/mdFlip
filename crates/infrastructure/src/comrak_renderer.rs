@@ -1,16 +1,19 @@
 //! The Markdown renderer: `comrak` for standard Markdown, then `ammonia` to remove
 //! anything that could run in the webview (ADR 0002, ADR 0009, ADR 0010,
-//! ADR 0012, ADR 0013).
+//! ADR 0012, ADR 0013), with fenced code highlighted by `syntect` (ADR 0015).
 
-use comrak::adapters::{HeadingAdapter, HeadingMeta};
-use comrak::html::{ChildRendering, format_node_default};
+use comrak::adapters::{HeadingAdapter, HeadingMeta, SyntaxHighlightMeta, SyntaxHighlighterAdapter};
+use comrak::html::{ChildRendering, escape, format_node_default, write_opening_tag};
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Anchorizer, Arena, Options, create_formatter, options::Plugins};
 use mdflip_application::{MarkdownRenderer, PreviewImage, RenderedHtml};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use syntect::html::{ClassStyle, ClassedHTMLGenerator};
+use syntect::parsing::{SyntaxReference, SyntaxSet};
+use syntect::util::LinesWithEndings;
 
 /// Prefix of every `id` in the preview, so that a heading named `location`
 /// cannot shadow `window.location` (DOM clobbering). A link to `#install`
@@ -20,20 +23,31 @@ pub const HEADING_ID_PREFIX: &str = "user-content-";
 /// Class of the element that stands for an image the preview cannot show.
 pub const IMAGE_PLACEHOLDER_CLASS: &str = "image-placeholder";
 
+/// Prefix of the classes of the highlighted code tokens (`hl-keyword`…),
+/// coloured by `ui/src/views/preview.css` (ADR 0015).
+pub const HIGHLIGHT_CLASS_PREFIX: &str = "hl-";
+
+/// Prefix of the class `comrak` gives the `code` of a fenced block with a
+/// language (`language-rust`).
+const LANGUAGE_CLASS_PREFIX: &str = "language-";
+
 /// The sanitizer: `ammonia`'s defaults, plus `id` on headings, always
-/// prefixed with [`HEADING_ID_PREFIX`], the image placeholder class on
-/// `span`, `data:image/...` URLs on `img src` only (ADR 0012), and the inert
-/// task checkbox: an `<input>` that keeps only `checked`, and is always
+/// prefixed with [`HEADING_ID_PREFIX`], `class` on `span` (the image
+/// placeholder and the highlighted tokens) and on `code` (its language),
+/// `data:image/...` URLs on `img src` only (ADR 0012), and the inert task
+/// checkbox: an `<input>` that keeps only `checked`, and is always
 /// `type="checkbox"` and `disabled` whatever it came with (ADR 0013).
+/// [`filter_attribute`] keeps only the classes MdFlip writes itself.
 static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut builder = ammonia::Builder::default();
     for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
         builder.add_tag_attributes(heading, ["id"]);
     }
     builder.id_prefix(Some(HEADING_ID_PREFIX));
-    builder.add_allowed_classes("span", [IMAGE_PLACEHOLDER_CLASS]);
+    builder.add_tag_attributes("span", ["class"]);
+    builder.add_tag_attributes("code", ["class"]);
     builder.add_url_schemes(["data"]);
-    builder.attribute_filter(only_images_hold_data);
+    builder.attribute_filter(filter_attribute);
     builder
         .add_tags(["input"])
         .add_tag_attributes("input", ["checked"])
@@ -55,6 +69,48 @@ static OPTIONS: LazyLock<Options<'static>> = LazyLock::new(|| {
     options
 });
 
+/// The `ammonia` attribute filter: the classes MdFlip writes, and `data:`
+/// URLs on images only.
+fn filter_attribute<'u>(element: &str, attribute: &str, value: &'u str) -> Option<Cow<'u, str>> {
+    if attribute == "class" {
+        return only_own_classes(element, value);
+    }
+    only_images_hold_data(element, attribute, value)
+}
+
+/// Keeps, of a `class` attribute, the image placeholder and the
+/// [`HIGHLIGHT_CLASS_PREFIX`] classes on a `span`, and one
+/// [`LANGUAGE_CLASS_PREFIX`] class on a `code`. Drops the attribute when
+/// none is left.
+fn only_own_classes<'u>(element: &str, value: &'u str) -> Option<Cow<'u, str>> {
+    let own = |class: &&str| match element {
+        "span" => class == &IMAGE_PLACEHOLDER_CLASS || is_highlight_class(class),
+        "code" => class.len() > LANGUAGE_CLASS_PREFIX.len() && class.starts_with(LANGUAGE_CLASS_PREFIX),
+        _ => false,
+    };
+    let kept: Vec<&str> = value.split_ascii_whitespace().filter(own).collect();
+    if kept.is_empty() {
+        return None;
+    }
+    let kept = kept.join(" ");
+    Some(if kept == value {
+        Cow::Borrowed(value)
+    } else {
+        Cow::Owned(kept)
+    })
+}
+
+/// A token class of the highlighter: the prefix, then letters, digits,
+/// `-` or `_` (`syntect` scope atoms such as `hl-keyword`, `hl-rust`).
+fn is_highlight_class(class: &str) -> bool {
+    class.strip_prefix(HIGHLIGHT_CLASS_PREFIX).is_some_and(|name| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
 /// Keeps a `data:` URL only as the `src` of an `img`, and only for an
 /// image type. `ammonia` has already checked the scheme of every URL
 /// attribute when it calls this.
@@ -67,10 +123,88 @@ fn only_images_hold_data<'u>(element: &str, attribute: &str, value: &'u str) -> 
     image.then_some(Cow::Borrowed(value))
 }
 
+/// `syntect`'s default syntaxes, loaded once from their precompiled dump.
+/// [`warm_up_highlighting`] loads them on a background thread when the app
+/// starts, so that the first document with code seldom waits for them.
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
+
+/// Loads the code highlighting grammars now, on the calling thread. The app
+/// calls it from a background thread at startup; rendering works without it.
+pub fn warm_up_highlighting() {
+    LazyLock::force(&SYNTAXES);
+}
+
+/// Highlights fenced code blocks whose language `syntect` knows, with
+/// `<span class="hl-…">` tokens and never an inline style (the CSP forbids
+/// them). A block without a language, or with one `syntect` does not know
+/// or reads as plain text, is written as plain escaped code. The `pre` and
+/// `code` tags keep the attributes `comrak` gives them (`language-…`).
+struct CodeHighlighter;
+
+impl CodeHighlighter {
+    /// The grammar of `lang`, or `None` for plain code.
+    fn syntax(lang: &str) -> Option<&'static SyntaxReference> {
+        if lang.is_empty() {
+            return None;
+        }
+        let syntaxes = &*SYNTAXES;
+        syntaxes
+            .find_syntax_by_token(lang)
+            .filter(|syntax| syntax.name != syntaxes.find_syntax_plain_text().name)
+    }
+
+    /// The highlighted HTML of `code`, or `None` if the grammar fails on it.
+    fn highlight(code: &str, syntax: &SyntaxReference) -> Option<String> {
+        let mut html = ClassedHTMLGenerator::new_with_class_style(
+            syntax,
+            &SYNTAXES,
+            ClassStyle::SpacedPrefixed {
+                prefix: HIGHLIGHT_CLASS_PREFIX,
+            },
+        );
+        for line in LinesWithEndings::from(code) {
+            html.parse_html_for_line_which_includes_newline(line).ok()?;
+        }
+        Some(html.finalize())
+    }
+}
+
+impl SyntaxHighlighterAdapter for CodeHighlighter {
+    fn write_highlighted(
+        &self,
+        output: &mut dyn fmt::Write,
+        highlight: &SyntaxHighlightMeta<'_>,
+    ) -> fmt::Result {
+        match Self::syntax(highlight.lang).and_then(|syntax| Self::highlight(highlight.code, syntax)) {
+            Some(html) => output.write_str(&html),
+            None => escape(output, highlight.code),
+        }
+    }
+
+    fn write_pre_tag(
+        &self,
+        output: &mut dyn fmt::Write,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
+    ) -> fmt::Result {
+        write_opening_tag(output, "pre", attributes)
+    }
+
+    fn write_code_tag(
+        &self,
+        output: &mut dyn fmt::Write,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
+    ) -> fmt::Result {
+        write_opening_tag(output, "code", attributes)
+    }
+}
+
 /// Renders standard Markdown with `comrak` and sanitizes the result with `ammonia`.
 ///
-/// Tables, task lists, strikethrough and autolinks are on; footnotes,
-/// shortcodes and code highlighting are off. Raw HTML in the Markdown is dropped by `comrak` already, and
+/// Tables, task lists, strikethrough and autolinks are on; footnotes and
+/// shortcodes are off. Fenced code blocks are highlighted as
+/// [`CodeHighlighter`] says. Raw HTML in the Markdown is dropped by `comrak` already, and
 /// `ammonia` removes scripts, event attributes and `javascript:` links
 /// from whatever comes out, as a second barrier.
 ///
@@ -96,6 +230,7 @@ impl MarkdownRenderer for ComrakRenderer {
         let headings = HeadingIds::default();
         let mut plugins = Plugins::default();
         plugins.render.heading_adapter = Some(&headings);
+        plugins.render.codefence_syntax_highlighter = Some(&CodeHighlighter);
         let mut html = String::new();
         // Writing to a `String` cannot fail.
         let _ = ImageFormatter::format_document_with_plugins(root, &OPTIONS, &mut html, &plugins, shown);
@@ -473,5 +608,110 @@ mod tests {
             "<span class=\"image-placeholder\">a</span>"
         );
         assert_eq!(clean("<p class=\"image-placeholder\">a</p>"), "<p>a</p>");
+    }
+
+    #[test]
+    fn a_known_language_is_highlighted_with_classes_only() {
+        let html = render("```rust\nfn main() { let s = \"<b>\"; }\n```\n");
+        assert!(
+            html.starts_with("<pre><code class=\"language-rust\"><span class=\"hl-source hl-rust\">"),
+            "{html:?}"
+        );
+        assert!(
+            html.contains("<span class=\"hl-storage hl-type hl-function hl-rust\">fn</span>"),
+            "{html:?}"
+        );
+        assert!(html.contains("&lt;b&gt;"), "the code is not escaped: {html:?}");
+        assert!(!html.contains("style="), "an inline style in {html:?}");
+        assert!(html.ends_with("</code></pre>\n"), "{html:?}");
+    }
+
+    #[test]
+    fn a_language_is_found_by_its_name_or_its_extension() {
+        for lang in ["python", "py", "Rust", "js"] {
+            let html = render(&format!("```{lang}\nx = 1\n```\n"));
+            assert!(html.contains("<span class=\"hl-"), "{lang:?} gave {html:?}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_language_is_plain_code_without_error() {
+        assert_eq!(
+            render("```foobar\nlet <x> = 1;\n```\n"),
+            "<pre><code class=\"language-foobar\">let &lt;x&gt; = 1;\n</code></pre>\n"
+        );
+    }
+
+    #[test]
+    fn plain_text_is_not_highlighted() {
+        assert_eq!(
+            render("```text\nsome words\n```\n"),
+            "<pre><code class=\"language-text\">some words\n</code></pre>\n"
+        );
+    }
+
+    #[test]
+    fn a_block_without_a_language_is_plain_code() {
+        assert_eq!(
+            render("```\n#!/bin/sh\necho <x>\n```\n"),
+            "<pre><code>#!/bin/sh\necho &lt;x&gt;\n</code></pre>\n"
+        );
+        assert_eq!(
+            render("    indented <x>\n"),
+            "<pre><code>indented &lt;x&gt;\n</code></pre>\n"
+        );
+    }
+
+    #[test]
+    fn inline_code_is_not_highlighted() {
+        assert_eq!(render("`fn main()`"), "<p><code>fn main()</code></p>\n");
+    }
+
+    #[test]
+    fn the_highlighter_writes_no_markup_from_the_language_name() {
+        let html = render("```rust\"onclick=alert(1)\nx\n```\n");
+        assert!(!html.contains(" onclick"), "{html:?}");
+        assert!(!html.contains("hl-"), "{html:?}");
+    }
+
+    #[test]
+    fn only_highlight_and_placeholder_classes_are_kept_on_a_span() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        assert_eq!(
+            clean("<span class=\"hl-keyword evil hl-rust\">a</span>"),
+            "<span class=\"hl-keyword hl-rust\">a</span>"
+        );
+        assert_eq!(clean("<span class=\"foo\">a</span>"), "<span>a</span>");
+        assert_eq!(clean("<span class=\"hl- hl-a\\b\">a</span>"), "<span>a</span>");
+        assert_eq!(
+            clean("<span class=\"hl-keyword\" style=\"color:red\" onclick=\"x()\">a</span>"),
+            "<span class=\"hl-keyword\">a</span>"
+        );
+    }
+
+    #[test]
+    fn only_a_language_class_is_kept_on_code() {
+        let clean = |html: &str| SANITIZER.clean(html).to_string();
+        assert_eq!(
+            clean("<code class=\"language-rust\">x</code>"),
+            "<code class=\"language-rust\">x</code>"
+        );
+        assert_eq!(
+            clean("<code class=\"hl-keyword language-\">x</code>"),
+            "<code>x</code>"
+        );
+        for tag in ["pre", "p", "a", "div", "td"] {
+            assert_eq!(
+                clean(&format!("<{tag} class=\"hl-keyword language-rust\">x</{tag}>")),
+                SANITIZER.clean(&format!("<{tag}>x</{tag}>")).to_string(),
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_html_in_the_markdown_gets_no_class() {
+        let html = render("<span class=\"hl-keyword\">x</span> and <code class=\"language-rust\">y</code>\n");
+        assert!(!html.contains("class="), "{html:?}");
     }
 }
