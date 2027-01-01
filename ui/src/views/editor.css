@@ -1,0 +1,101 @@
+/* The editor of edit mode: docs/style-guide.md, section "Editor (edit mode)".
+   A static stylesheet, loaded with the editor chunk, because the CSP forbids
+   inline styles. CodeMirror's base theme comes as constructable stylesheets,
+   which the cascade puts after this file, so every rule here has one class
+   more than the base rule it overrides. */
+
+.editor .cm-editor {
+  font-family: var(--font-code);
+  font-size: 0.9375rem;
+  line-height: var(--line-height-text);
+  color: var(--color-text);
+  background: transparent;
+}
+
+.editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.editor .cm-editor .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+  /* The gutter sits outside the text column, in its left padding. */
+  margin-left: calc(-3ch - 1rem);
+}
+
+.editor .cm-editor .cm-content {
+  caret-color: var(--color-accent);
+  padding: 0;
+}
+
+.editor .cm-editor .cm-line {
+  padding: 0;
+}
+
+.editor .cm-editor .cm-cursor {
+  border-left-color: var(--color-accent);
+}
+
+.editor .cm-editor .cm-selectionBackground,
+.editor .cm-editor.cm-focused .cm-selectionBackground {
+  background: var(--color-selection);
+}
+
+/* Line numbers: no border, no background, muted digits. */
+.editor .cm-editor .cm-gutters {
+  border: 0;
+  background: transparent;
+  color: var(--color-faint);
+}
+
+.editor .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 3ch;
+  padding: 0 1rem 0 0;
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+/* Markdown highlighting: class names given by `codemirror.ts`. */
+.editor .md-heading {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.editor .md-strong {
+  font-weight: 700;
+}
+
+.editor .md-emphasis {
+  font-style: italic;
+}
+
+.editor .md-strikethrough {
+  text-decoration: line-through;
+}
+
+.editor .md-link {
+  color: var(--color-accent);
+}
+
+.editor .md-url {
+  color: var(--color-muted);
+}
+
+.editor .md-code {
+  font-family: var(--font-code);
+  background: var(--color-code-background);
+}
+
+.editor .md-quote {
+  color: var(--color-muted);
+}
+
+/* Markup comes last, so it stays faint inside a link or a heading; the
+   heading marks take the code tag colour of the guide. */
+.editor .md-mark {
+  color: var(--color-faint);
+}
+
+.editor .md-heading.md-mark {
+  color: var(--code-tag);
+}

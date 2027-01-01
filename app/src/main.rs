@@ -93,8 +93,22 @@ mod tests {
         let config = read_json("tauri.conf.json");
         let csp = config["app"]["security"]["csp"].as_str().expect("a CSP is set");
         assert!(csp.contains("default-src 'self'"));
-        assert!(!csp.contains("unsafe-inline"));
         assert!(!csp.contains("unsafe-eval"));
+        // Inline styles are allowed for Mermaid only (decision #105,
+        // ADR 0016); no other directive may allow anything inline.
+        let directives: Vec<&str> = csp.split(';').map(str::trim).collect();
+        assert!(directives.contains(&"script-src 'self'"), "{csp}");
+        for directive in &directives {
+            if directive.starts_with("style-src ") {
+                assert_eq!(*directive, "style-src 'self' 'unsafe-inline'");
+            } else {
+                assert!(!directive.contains("unsafe-inline"), "{directive}");
+            }
+        }
+        assert!(
+            directives.iter().any(|d| d.starts_with("style-src ")),
+            "a style-src directive: {csp}"
+        );
         assert_eq!(config["app"]["withGlobalTauri"], false);
     }
 

@@ -183,6 +183,20 @@
   background: none;
 }
 
+/* Mermaid diagrams (#24, ADR 0016): the block shows its source until the
+   view has drawn it, then the diagram, centred, as wide as Mermaid laid it
+   out and no wider than the column (docs/style-guide.md, "Mermaid
+   diagrams"); a wider one scrolls in its box, like any `pre`. */
+.preview pre.mermaid[data-drawn] {
+  margin: 1.5em 0;
+  padding: 0;
+  font-family: inherit;
+  line-height: normal;
+  text-align: center;
+  white-space: normal;
+  background: none;
+}
+
 /* Highlighted code (#20, ADR 0015): the backend writes `syntect` scopes as
    `hl-` classes, never inline styles (the CSP forbids them), and the
    colours come from the code tokens of docs/style-guide.md, section "Code
