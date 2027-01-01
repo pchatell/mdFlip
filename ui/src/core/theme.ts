@@ -33,3 +33,17 @@ export function toThemeChoice(value: unknown): ThemeChoice {
 export function themeAttribute(choice: ThemeChoice): "light" | "dark" | null {
   return choice === "system" ? null : choice;
 }
+
+/** The theme the window shows: light or dark. */
+export type EffectiveTheme = "light" | "dark";
+
+/**
+ * The theme the window shows for a choice: a fixed theme, or under System
+ * the system appearance (`systemDark`, from `prefers-color-scheme`).
+ */
+export function effectiveTheme(choice: ThemeChoice, systemDark: boolean): EffectiveTheme {
+  if (choice === "system") {
+    return systemDark ? "dark" : "light";
+  }
+  return choice;
+}

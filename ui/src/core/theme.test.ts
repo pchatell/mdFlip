@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_THEME, THEME_CHOICES, themeAttribute, themeLabel, toThemeChoice } from "./theme";
+import {
+  DEFAULT_THEME,
+  effectiveTheme,
+  THEME_CHOICES,
+  themeAttribute,
+  themeLabel,
+  toThemeChoice,
+} from "./theme";
 
 describe("theme choices", () => {
   it("lists System, Light and Dark, System by default", () => {
@@ -27,5 +34,19 @@ describe("themeAttribute", () => {
     expect(themeAttribute("light")).toBe("light");
     expect(themeAttribute("dark")).toBe("dark");
     expect(themeAttribute("system")).toBeNull();
+  });
+});
+
+describe("effectiveTheme", () => {
+  it("is the chosen theme, whatever the system appearance", () => {
+    for (const systemDark of [false, true]) {
+      expect(effectiveTheme("light", systemDark)).toBe("light");
+      expect(effectiveTheme("dark", systemDark)).toBe("dark");
+    }
+  });
+
+  it("follows the system appearance under System", () => {
+    expect(effectiveTheme("system", false)).toBe("light");
+    expect(effectiveTheme("system", true)).toBe("dark");
   });
 });

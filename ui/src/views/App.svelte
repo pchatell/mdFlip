@@ -7,7 +7,8 @@
      tabs, Ctrl+W closes the displayed one (#92). A file the system opens
      (command line, double-click, "Open with") gets a tab too (#12). It
      applies the theme the reader chose (#34) to the root element.
-     Mermaid blocks of the preview are drawn as diagrams (#24).
+     Mermaid blocks of the preview are drawn as diagrams (#24), in the
+     theme the window shows, and redrawn when it changes (#26).
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
@@ -21,7 +22,9 @@
     anchorTarget,
     closeShortcut,
     DEFAULT_THEME,
+    diagramTheme,
     displayedDocument,
+    effectiveTheme,
     emptyScreen,
     forgetPosition,
     headerFileName,
@@ -56,6 +59,18 @@
   /** Set once the reader chooses, so a late saved value does not override it. */
   let chosen = false;
   let theme: ThemeChoice = $state(DEFAULT_THEME);
+  /** The media query of the system appearance, which System follows (#33). */
+  const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  let systemDark = $state(systemDarkQuery.matches);
+
+  // The system appearance can change while the window is open.
+  onMount(() => {
+    const onchange = (event: MediaQueryListEvent) => {
+      systemDark = event.matches;
+    };
+    systemDarkQuery.addEventListener("change", onchange);
+    return () => systemDarkQuery.removeEventListener("change", onchange);
+  });
 
   // The saved choice, read once at startup. Until it arrives the system
   // theme applies, which is also the default.
@@ -84,10 +99,12 @@
     }
   });
 
-  // Each time the preview shows other HTML, once it is in the page.
+  // Each time the preview shows other HTML, once it is in the page, and
+  // each time the theme the window shows changes.
   $effect(() => {
+    const diagrams = diagramTheme(effectiveTheme(theme, systemDark));
     if (shown?.html !== undefined && article) {
-      void drawDiagrams(article);
+      void drawDiagrams(article, diagrams);
     }
   });
 
