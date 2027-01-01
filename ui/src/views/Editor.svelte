@@ -1,4 +1,4 @@
-<!-- The source editor of edit mode (#28, ADR 0016): Markdown highlighting,
+<!-- The source editor of edit mode (#28, ADR 0017): Markdown highlighting,
      undo and redo, line numbers. CodeMirror is imported on demand, the first
      time an editor is shown, so it stays out of the JS loaded at startup.
      The mode switch that shows it comes with #27. -->

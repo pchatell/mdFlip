@@ -26,6 +26,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.4",
     "@lezer/highlight": "^1.2.5",
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "mermaid": "^12.4.1"
   }
 }

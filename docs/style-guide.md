@@ -185,7 +185,7 @@ Syntax colours are in [Code highlighting](#code-highlighting).
 
 ### Mermaid diagrams
 
-Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. The diagram uses the `base` Mermaid theme with `fontFamily` set to `--font-text` and colours taken from the tokens (`primaryColor: --color-surface`, `primaryBorderColor: --color-border`, `lineColor: --color-muted`, `primaryTextColor: --color-text`). Syntax errors (story #25) use `--color-error` and `--color-error-background`.
+Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. Until the theme story (#26), the diagram uses Mermaid's `default` theme (#24, ADR 0016). Then it uses the `base` Mermaid theme with `fontFamily` set to `--font-text` and colours taken from the tokens (`primaryColor: --color-surface`, `primaryBorderColor: --color-border`, `lineColor: --color-muted`, `primaryTextColor: --color-text`). Syntax errors (story #25) use `--color-error` and `--color-error-background`.
 
 ## Interface
 
@@ -311,7 +311,7 @@ Mermaid uses the same `base` theme with the dark token values (story #26).
 
 ## Code highlighting
 
-The CSP forbids inline styles, so highlighted code must carry **classes, not `style` attributes**: `syntect` emits class names (`ClassedHTMLGenerator`, `ClassStyle::SpacedPrefixed { prefix: "hl-" }`) and the colours live in a stylesheet. The editor maps its tokens to the same colours.
+Highlighted code must carry **classes, not `style` attributes**, so that the theme switches its colours without a new render (the CSP allows inline styles only since ADR 0016, for Mermaid): `syntect` emits class names (`ClassedHTMLGenerator`, `ClassStyle::SpacedPrefixed { prefix: "hl-" }`) and the colours live in a stylesheet. The editor maps its tokens to the same colours.
 
 | Token | Light | Dark | Examples |
 | --- | --- | --- | --- |

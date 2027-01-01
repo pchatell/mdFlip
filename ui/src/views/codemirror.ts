@@ -1,5 +1,5 @@
 /**
- * The CodeMirror 6 editor of edit mode (#28, ADR 0016). Only `Editor.svelte`
+ * The CodeMirror 6 editor of edit mode (#28, ADR 0017). Only `Editor.svelte`
  * imports this module, through a dynamic `import()`, so CodeMirror stays in
  * its own chunk, out of the JS loaded at startup.
  *
