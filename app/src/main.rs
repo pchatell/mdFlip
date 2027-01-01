@@ -160,6 +160,40 @@ mod tests {
     }
 
     #[test]
+    fn markdown_files_are_associated_with_mdflip_as_a_viewer() {
+        // The installers register MdFlip as a handler of `.md` and `.markdown`
+        // (#36): a ProgId per extension in the `.msi`, `MimeType=` in the
+        // `.deb` menu entry. The launch path of #12 opens the file.
+        let config = read_json("tauri.conf.json");
+        let associations = config["bundle"]["fileAssociations"]
+            .as_array()
+            .expect("file associations");
+        assert_eq!(
+            associations.len(),
+            1,
+            "one entry, so `MimeType=` lists text/markdown once"
+        );
+        let markdown = &associations[0];
+        assert_eq!(markdown["ext"], serde_json::json!(["md", "markdown"]));
+        assert_eq!(markdown["mimeType"], "text/markdown");
+        assert_eq!(markdown["role"], "Viewer");
+        assert_eq!(markdown["description"], "Markdown document");
+    }
+
+    #[test]
+    fn the_deb_leaves_the_icon_of_markdown_files_to_the_system() {
+        // The MdFlip icon is for Markdown files only once the user makes
+        // MdFlip their default app (#36). Linux file managers take a file's
+        // icon from the MIME database, one icon per type whatever the default
+        // app, so the `.deb` installs no MIME package and no mimetype icon.
+        let config = read_json("tauri.conf.json");
+        assert!(
+            config["bundle"]["linux"]["deb"]["files"].is_null(),
+            "no file overrides the system icon of text/markdown"
+        );
+    }
+
+    #[test]
     fn the_default_capability_grants_nothing() {
         let capability = read_json("capabilities/default.json");
         assert_eq!(capability["windows"], serde_json::json!(["main"]));
