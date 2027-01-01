@@ -5,7 +5,7 @@
 //   theme comes from the emulated system appearance (the default choice is
 //   System), the dark one from the More options menu before a file is
 //   open, and the switch while reading from the system appearance. The
-//   colours asserted are those of Mermaid's `default` and `dark` themes.
+//   colours asserted are the tokens docs/style-guide.md gives diagrams.
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { MockBackend, MockFile } from "../support/mock-backend";
 import { openFile } from "../support/view-header";
@@ -127,13 +127,13 @@ Then("I see three diagrams in document order", async ({ page }) => {
 type Appearance = "light" | "dark";
 
 /**
- * The fill of a flowchart node in each theme, as browsers compute it: the
- * `primaryColor` of Mermaid's `default` theme (#ECECFF) and of its `dark`
- * theme (#1f2020).
+ * The fill and outline of a flowchart node in each theme, as browsers
+ * compute them: `--color-surface` and `--color-border` of the theme
+ * (docs/style-guide.md, "Mermaid diagrams" and "Dark theme").
  */
-const nodeFills: Record<Appearance, string> = {
-  light: "rgb(236, 236, 255)",
-  dark: "rgb(31, 32, 32)",
+const nodeColours: Record<Appearance, { fill: string; stroke: string }> = {
+  light: { fill: "rgb(246, 248, 250)", stroke: "rgb(216, 222, 228)" },
+  dark: { fill: "rgb(37, 38, 43)", stroke: "rgb(51, 53, 59)" },
 };
 
 function appearanceOf(name: string): Appearance {
@@ -143,12 +143,15 @@ function appearanceOf(name: string): Appearance {
   return name;
 }
 
-/** The fill of the first node of the flowchart drawn in the preview. */
-const nodeFill = (page: Page) =>
+/** The fill and outline of the first node of the flowchart drawn in the preview. */
+const nodeColour = (page: Page) =>
   drawn(page)
     .locator(".node .label-container")
     .first()
-    .evaluate((shape) => getComputedStyle(shape).fill);
+    .evaluate((shape) => {
+      const style = getComputedStyle(shape);
+      return { fill: style.fill, stroke: style.stroke };
+    });
 
 /** Checks the preview shows the flowchart, drawn once, in `name` colours. */
 async function flowchartIn(page: Page, name: Appearance) {
@@ -156,11 +159,8 @@ async function flowchartIn(page: Page, name: Appearance) {
   await expect(svg).toHaveCount(1);
   await isDrawn(svg, "flowchart");
   await expect(svg).toHaveAttribute("id", /^mermaid-diagram-\d+$/);
-  await expect.poll(() => nodeFill(page)).toBe(nodeFills[name]);
-  await expect(preview(page).locator("pre.mermaid")).toHaveAttribute(
-    "data-drawn",
-    name === "dark" ? "dark" : "default",
-  );
+  await expect.poll(() => nodeColour(page)).toEqual(nodeColours[name]);
+  await expect(preview(page).locator("pre.mermaid")).toHaveAttribute("data-drawn", name);
 }
 
 /** The app in `name`: light from the system appearance, dark chosen in the menu. */

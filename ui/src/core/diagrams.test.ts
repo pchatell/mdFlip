@@ -1,13 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createDiagramDrawer,
-  diagramTheme,
   mermaidConfig,
   type DiagramBlock,
   type DiagramDrawer,
   type DiagramTheme,
+  type DiagramTokens,
   type Mermaid,
 } from "./diagrams";
+
+/** The tokens of each theme, as the page would give them. */
+const tokensOf: Record<DiagramTheme, DiagramTokens> = {
+  light: {
+    font: "Inter",
+    surface: "#f6f8fa",
+    border: "#d8dee4",
+    muted: "#59636e",
+    text: "#1f2328",
+  },
+  dark: { font: "Inter", surface: "#25262b", border: "#33353b", muted: "#9a9ca5", text: "#e3e4e8" },
+};
+
+/** A drawer given the light tokens. */
+const drawerOf = (load: () => Promise<Mermaid>) => createDiagramDrawer(load, () => tokensOf.light);
 
 /** A block of the preview holding `source`, recording what it is shown. */
 function block(source: string, connected = true) {
@@ -32,11 +47,11 @@ function block(source: string, connected = true) {
   return value;
 }
 
-/** Draws `blocks` with `draw`, in the default theme unless told otherwise. */
+/** Draws `blocks` with `draw`, in the light theme unless told otherwise. */
 const drawIn = (
   draw: DiagramDrawer,
   blocks: readonly DiagramBlock[],
-  theme: DiagramTheme = "default",
+  theme: DiagramTheme = "light",
 ) => draw(() => blocks, theme);
 
 /** A fake Mermaid drawing `<svg id>` for each render, recording its calls. */
@@ -54,27 +69,27 @@ function fakeMermaid() {
 describe("drawing the Mermaid diagrams of the preview", () => {
   it("does not load Mermaid when the document has no diagram", async () => {
     const { load } = fakeMermaid();
-    await drawIn(createDiagramDrawer(load), []);
+    await drawIn(drawerOf(load), []);
     expect(load).not.toHaveBeenCalled();
   });
 
   it("loads and configures Mermaid once while the theme stays, strict", async () => {
     const { mermaid, load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     await drawIn(draw, [block("graph TD")]);
     await drawIn(draw, [block("graph LR")]);
     expect(load).toHaveBeenCalledTimes(1);
     expect(mermaid.initialize).toHaveBeenCalledTimes(1);
-    expect(mermaid.initialize).toHaveBeenCalledWith({
+    expect(mermaid.initialize).toHaveBeenCalledWith(mermaidConfig("light", tokensOf.light));
+    expect(mermaid.initialize.mock.calls[0]?.[0]).toMatchObject({
       startOnLoad: false,
       securityLevel: "strict",
-      theme: "default",
     });
   });
 
   it("draws each block in document order with a unique id", async () => {
     const { mermaid, load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const first = [block("a"), block("b"), block("c")];
     await drawIn(draw, first);
     const again = block("d");
@@ -94,8 +109,8 @@ describe("drawing the Mermaid diagrams of the preview", () => {
   it("gives unique ids across drawers too", async () => {
     const one = fakeMermaid();
     const two = fakeMermaid();
-    await drawIn(createDiagramDrawer(one.load), [block("a")]);
-    await drawIn(createDiagramDrawer(two.load), [block("b")]);
+    await drawIn(drawerOf(one.load), [block("a")]);
+    await drawIn(drawerOf(two.load), [block("b")]);
     expect(one.mermaid.render.mock.calls[0]?.[0]).not.toBe(two.mermaid.render.mock.calls[0]?.[0]);
   });
 
@@ -103,7 +118,7 @@ describe("drawing the Mermaid diagrams of the preview", () => {
     const { mermaid, load } = fakeMermaid();
     const gone = block("a", false);
     const kept = block("b");
-    await drawIn(createDiagramDrawer(load), [gone, kept]);
+    await drawIn(drawerOf(load), [gone, kept]);
     expect(mermaid.render.mock.calls.map(([, text]) => text)).toEqual(["b"]);
     expect(gone.shown).toEqual([]);
     expect(kept.shown).toHaveLength(1);
@@ -116,7 +131,7 @@ describe("drawing the Mermaid diagrams of the preview", () => {
       leaving.connected = false;
       return Promise.resolve({ svg: `<svg id="${id}"></svg>` });
     });
-    await drawIn(createDiagramDrawer(load), [leaving]);
+    await drawIn(drawerOf(load), [leaving]);
     expect(leaving.shown).toEqual([]);
   });
 
@@ -131,7 +146,7 @@ describe("drawing the Mermaid diagrams of the preview", () => {
       running -= 1;
       return { svg: `<svg id="${id}"></svg>` };
     });
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     await Promise.all([drawIn(draw, [block("a"), block("b")]), drawIn(draw, [block("c")])]);
     expect(most).toBe(1);
     expect(mermaid.render.mock.calls.map(([, text]) => text)).toEqual(["a", "b", "c"]);
@@ -143,7 +158,7 @@ describe("drawing the Mermaid diagrams of the preview", () => {
     mermaid.render.mockRejectedValueOnce(new Error("Parse error"));
     const broken = block("nope");
     const fine = block("graph TD");
-    await drawIn(createDiagramDrawer(load), [broken, fine]);
+    await drawIn(drawerOf(load), [broken, fine]);
     expect(broken.shown).toEqual([]);
     expect(fine.shown).toHaveLength(1);
     expect(error).toHaveBeenCalledOnce();
@@ -157,7 +172,7 @@ describe("drawing the Mermaid diagrams of the preview", () => {
       .fn<() => Promise<Mermaid>>()
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue(mermaid);
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const first = block("a");
     await drawIn(draw, [first]);
     expect(first.shown).toEqual([]);
@@ -170,19 +185,43 @@ describe("drawing the Mermaid diagrams of the preview", () => {
 });
 
 describe("the theme of the diagrams", () => {
-  it("is Mermaid's default theme in the light app theme, its dark one in the dark", () => {
-    expect(diagramTheme("light")).toBe("default");
-    expect(diagramTheme("dark")).toBe("dark");
-  });
-
-  it("keeps Mermaid strict and drawn on request in every theme", () => {
-    for (const theme of ["default", "dark"] as const) {
-      expect(mermaidConfig(theme)).toEqual({
+  it("is Mermaid's base theme coloured with the tokens, strict and drawn on request", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const tokens = tokensOf[theme];
+      expect(mermaidConfig(theme, tokens)).toEqual({
         startOnLoad: false,
         securityLevel: "strict",
-        theme,
+        theme: "base",
+        fontFamily: tokens.font,
+        themeVariables: {
+          darkMode: theme === "dark",
+          useGradient: false,
+          dropShadow: "none",
+          fontFamily: tokens.font,
+          primaryColor: tokens.surface,
+          primaryBorderColor: tokens.border,
+          lineColor: tokens.muted,
+          primaryTextColor: tokens.text,
+        },
       });
     }
+  });
+
+  it("reads the tokens when the theme changes, not before", async () => {
+    const { mermaid, load } = fakeMermaid();
+    let current: DiagramTheme = "light";
+    const tokens = vi.fn(() => tokensOf[current]);
+    const draw = createDiagramDrawer(load, tokens);
+    expect(tokens).not.toHaveBeenCalled();
+    const blocks = [block("a")];
+    await drawIn(draw, blocks, "light");
+    current = "dark";
+    await drawIn(draw, blocks, "dark");
+    expect(tokens).toHaveBeenCalledTimes(2);
+    expect(mermaid.initialize.mock.calls.map(([config]) => config.themeVariables)).toEqual([
+      expect.objectContaining({ darkMode: false, primaryColor: "#f6f8fa" }),
+      expect.objectContaining({ darkMode: true, primaryColor: "#25262b" }),
+    ]);
   });
 
   it("initializes Mermaid with the theme asked for before drawing", async () => {
@@ -194,25 +233,24 @@ describe("the theme of the diagrams", () => {
       return Promise.resolve({ svg: `<svg id="${id}"></svg>` });
     });
     const drawing = block("a");
-    await drawIn(createDiagramDrawer(load), [drawing], "dark");
-    expect(order).toEqual(["initialize dark", "render a"]);
+    await drawIn(drawerOf(load), [drawing], "dark");
+    expect(order).toEqual(["initialize base", "render a"]);
     expect(drawing.themes).toEqual(["dark"]);
   });
 
   it("redraws the drawn blocks from their source when the theme changes", async () => {
     const { mermaid, load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const blocks = [block("a"), block("b")];
-    await drawIn(draw, blocks, "default");
+    await drawIn(draw, blocks, "light");
     await drawIn(draw, blocks, "dark");
-    expect(mermaid.initialize.mock.calls.map(([config]) => config.theme)).toEqual([
-      "default",
-      "dark",
-    ]);
+    expect(mermaid.initialize.mock.calls.map(([config]) => config.themeVariables.darkMode)).toEqual(
+      [false, true],
+    );
     expect(mermaid.render.mock.calls.map(([, text]) => text)).toEqual(["a", "b", "a", "b"]);
     expect(blocks.map((b) => b.themes)).toEqual([
-      ["default", "dark"],
-      ["default", "dark"],
+      ["light", "dark"],
+      ["light", "dark"],
     ]);
     const ids = mermaid.render.mock.calls.map(([id]) => id);
     expect(new Set(ids).size).toBe(4);
@@ -220,7 +258,7 @@ describe("the theme of the diagrams", () => {
 
   it("draws nothing again while the theme stays", async () => {
     const { mermaid, load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const blocks = [block("a")];
     await drawIn(draw, blocks, "dark");
     await drawIn(draw, blocks, "dark");
@@ -229,23 +267,23 @@ describe("the theme of the diagrams", () => {
 
   it("does not load Mermaid for a theme change without any diagram", async () => {
     const { load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
-    await drawIn(draw, [], "default");
+    const draw = drawerOf(load);
+    await drawIn(draw, [], "light");
     await drawIn(draw, [], "dark");
     expect(load).not.toHaveBeenCalled();
   });
 
   it("skips the blocks that left the page when redrawing", async () => {
     const { mermaid, load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const gone = block("a");
     const kept = block("b");
-    await drawIn(draw, [gone, kept], "default");
+    await drawIn(draw, [gone, kept], "light");
     gone.connected = false;
     await drawIn(draw, [gone, kept], "dark");
     expect(mermaid.render.mock.calls.map(([, text]) => text)).toEqual(["a", "b", "b"]);
-    expect(gone.themes).toEqual(["default"]);
-    expect(kept.themes).toEqual(["default", "dark"]);
+    expect(gone.themes).toEqual(["light"]);
+    expect(kept.themes).toEqual(["light", "dark"]);
   });
 
   it("loses no block when the theme changes during a drawing, one render at a time", async () => {
@@ -267,9 +305,9 @@ describe("the theme of the diagrams", () => {
       running -= 1;
       return { svg: `<svg id="${id}"></svg>` };
     });
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const blocks = [block("a"), block("b"), block("c")];
-    const light = drawIn(draw, blocks, "default");
+    const light = drawIn(draw, blocks, "light");
     // The theme changes while "a" is being drawn in light.
     await vi.waitFor(() => expect(calls).toBe(1));
     const dark = drawIn(draw, blocks, "dark");
@@ -283,7 +321,7 @@ describe("the theme of the diagrams", () => {
 
   it("collects the blocks when their turn comes, not when asked", async () => {
     const { load } = fakeMermaid();
-    const draw = createDiagramDrawer(load);
+    const draw = drawerOf(load);
     const blocks: DiagramBlock[] = [];
     const drawing = draw(() => blocks, "dark");
     const late = block("late");

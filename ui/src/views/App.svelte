@@ -22,7 +22,6 @@
     anchorTarget,
     closeShortcut,
     DEFAULT_THEME,
-    diagramTheme,
     displayedDocument,
     effectiveTheme,
     emptyScreen,
@@ -102,7 +101,7 @@
   // Each time the preview shows other HTML, once it is in the page, and
   // each time the theme the window shows changes.
   $effect(() => {
-    const diagrams = diagramTheme(effectiveTheme(theme, systemDark));
+    const diagrams = effectiveTheme(theme, systemDark);
     if (shown?.html !== undefined && article) {
       void drawDiagrams(article, diagrams);
     }

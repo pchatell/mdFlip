@@ -4,7 +4,8 @@
  * view has them drawn here, in document order. Mermaid itself is given by
  * the view (`load`), so that it is fetched only for a document with a
  * diagram and this module stays plain TypeScript. Diagrams follow the
- * app theme (#26): a theme change redraws them from their source.
+ * app theme (#26): a theme change redraws them from their source, with the
+ * tokens of the new theme, which the view reads from the page (`tokens`).
  */
 import type { EffectiveTheme } from "./theme";
 
@@ -12,22 +13,54 @@ import type { EffectiveTheme } from "./theme";
 export const MERMAID_CLASS = "mermaid";
 
 /**
- * The Mermaid theme of the diagrams (#26, ADR 0017): its built-in
- * `default` theme in the light app theme, its `dark` theme in the dark one.
+ * The theme a diagram is drawn in (#26, ADR 0017): the theme the window
+ * shows.
  */
-export type DiagramTheme = "default" | "dark";
+export type DiagramTheme = EffectiveTheme;
 
-/** The Mermaid theme matching the effective app theme. */
-export function diagramTheme(appTheme: EffectiveTheme): DiagramTheme {
-  return appTheme === "dark" ? "dark" : "default";
+/**
+ * The tokens of the theme a diagram takes its look from
+ * (docs/style-guide.md, "Mermaid diagrams"), as the page computes them.
+ */
+export interface DiagramTokens {
+  /** `--font-text`. */
+  readonly font: string;
+  /** `--color-surface`, the fill of the shapes. */
+  readonly surface: string;
+  /** `--color-border`, their outline. */
+  readonly border: string;
+  /** `--color-muted`, the lines and arrows. */
+  readonly muted: string;
+  /** `--color-text`, the labels. */
+  readonly text: string;
 }
 
 /**
  * How Mermaid runs: drawn on request only, labels sanitized (`strict`,
- * which must stay: ADR 0016), in the theme of the app.
+ * which must stay: ADR 0016), and its `base` theme coloured with the
+ * tokens of the app theme (`darkMode` lets Mermaid derive the colours the
+ * guide does not name for a dark background). The `base` theme of
+ * Mermaid 12 outlines shapes with a gradient and shades them with a light
+ * grey shadow: both are off, so the outline is the border token and
+ * nothing off the palette shows on a dark background.
  */
-export function mermaidConfig(theme: DiagramTheme) {
-  return { startOnLoad: false, securityLevel: "strict", theme } as const;
+export function mermaidConfig(theme: DiagramTheme, tokens: DiagramTokens) {
+  return {
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "base",
+    fontFamily: tokens.font,
+    themeVariables: {
+      darkMode: theme === "dark",
+      useGradient: false,
+      dropShadow: "none",
+      fontFamily: tokens.font,
+      primaryColor: tokens.surface,
+      primaryBorderColor: tokens.border,
+      lineColor: tokens.muted,
+      primaryTextColor: tokens.text,
+    },
+  } as const;
 }
 
 /** The configuration given to Mermaid. */
@@ -66,7 +99,8 @@ let drawn = 0;
 
 /**
  * A drawer that loads Mermaid with `load` on the first document with a
- * diagram, and then draws block after block, one request after the other:
+ * diagram, configures it with the `tokens` of the theme asked for, read
+ * when the theme changes, and then draws block after block, one request after the other:
  * Mermaid lays a diagram out in the page and cannot draw two at once. Each
  * request draws in the latest theme asked for, so a theme change made
  * while a document is drawn is not lost, and blocks are collected when
@@ -74,11 +108,14 @@ let drawn = 0;
  * the page, or already shows the theme, is skipped. A diagram Mermaid
  * cannot draw keeps what it showed (telling the reader why is story #25).
  */
-export function createDiagramDrawer(load: () => Promise<Mermaid>): DiagramDrawer {
+export function createDiagramDrawer(
+  load: () => Promise<Mermaid>,
+  tokens: () => DiagramTokens,
+): DiagramDrawer {
   let mermaid: Promise<Mermaid> | null = null;
   let queue: Promise<void> = Promise.resolve();
   /** The theme of the latest request. */
-  let wanted: DiagramTheme = "default";
+  let wanted: DiagramTheme = "light";
   /** The theme Mermaid was last initialized with. */
   let configured: DiagramTheme | null = null;
 
@@ -112,7 +149,7 @@ export function createDiagramDrawer(load: () => Promise<Mermaid>): DiagramDrawer
       }
       const theme = wanted;
       if (configured !== theme) {
-        api.initialize(mermaidConfig(theme));
+        api.initialize(mermaidConfig(theme, tokens()));
         configured = theme;
       }
       drawn += 1;

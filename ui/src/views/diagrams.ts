@@ -4,9 +4,28 @@
  * its own chunks: `import()` fetches it with the first document that holds
  * a diagram, never at startup.
  */
-import { createDiagramDrawer, MERMAID_CLASS, type DiagramBlock, type DiagramTheme } from "../core";
+import {
+  createDiagramDrawer,
+  MERMAID_CLASS,
+  type DiagramBlock,
+  type DiagramTheme,
+  type DiagramTokens,
+} from "../core";
 
-const draw = createDiagramDrawer(async () => (await import("mermaid")).default);
+/** The tokens of the theme the page shows now (ui/src/views/theme.css). */
+function pageTokens(): DiagramTokens {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  return {
+    font: token("--font-text"),
+    surface: token("--color-surface"),
+    border: token("--color-border"),
+    muted: token("--color-muted"),
+    text: token("--color-text"),
+  };
+}
+
+const draw = createDiagramDrawer(async () => (await import("mermaid")).default, pageTokens);
 
 /** The attribute set on a block once its diagram replaced its source: its theme. */
 const DRAWN = "data-drawn";
@@ -35,7 +54,7 @@ export function drawDiagrams(preview: HTMLElement, theme: DiagramTheme): Promise
         source: sourceOf(block),
         drawnIn: () => {
           const drawn = block.getAttribute(DRAWN);
-          return drawn === "default" || drawn === "dark" ? drawn : null;
+          return drawn === "light" || drawn === "dark" ? drawn : null;
         },
         isConnected: () => block.isConnected,
         show: (svg, shownTheme) => {
