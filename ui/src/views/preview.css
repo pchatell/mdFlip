@@ -183,6 +183,38 @@
   background: none;
 }
 
+/* Highlighted code (#20, ADR 0015): the backend writes `syntect` scopes as
+   `hl-` classes, never inline styles (the CSP forbids them), and the
+   colours come from the code tokens of docs/style-guide.md, section "Code
+   highlighting", so the theme switches them without a new render. Other
+   tokens keep the text colour. */
+.preview .hl-keyword:not(.hl-operator),
+.preview .hl-storage {
+  color: var(--code-keyword);
+}
+
+.preview .hl-string {
+  color: var(--code-string);
+}
+
+.preview .hl-entity,
+.preview .hl-support {
+  color: var(--code-function);
+}
+
+.preview .hl-constant {
+  color: var(--code-constant);
+}
+
+.preview .hl-entity.hl-tag {
+  color: var(--code-tag);
+}
+
+.preview .hl-comment {
+  font-style: italic;
+  color: var(--code-comment);
+}
+
 /* Tables: as wide as their content, scrolling inside themselves. */
 .preview table {
   display: block;
