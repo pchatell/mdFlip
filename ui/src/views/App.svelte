@@ -7,6 +7,7 @@
      tabs, Ctrl+W closes the displayed one (#92). A file the system opens
      (command line, double-click, "Open with") gets a tab too (#12). It
      applies the theme the reader chose (#34) to the root element.
+     Mermaid blocks of the preview are drawn as diagrams (#24).
      The editor and the mode toggle arrive with their stories (#27). -->
 <script lang="ts">
   import {
@@ -35,6 +36,7 @@
   } from "../core";
   import { onMount, tick } from "svelte";
   import type { DocumentGateway } from "../gateways";
+  import { drawDiagrams } from "./diagrams";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
   import Tabs from "./Tabs.svelte";
 
@@ -45,6 +47,8 @@
   let opening = $state(false);
   /** The scrolling document area, whose offset each tab keeps. */
   let area: HTMLElement | undefined = $state();
+  /** The preview of the displayed document, whose Mermaid blocks are drawn. */
+  let article: HTMLElement | undefined = $state();
   /** Where each tab was left, saved when another tab is displayed. */
   let positions: ReadingPositions = new Map();
   /** Whether the document is scrolled: the header then shows its bottom border. */
@@ -77,6 +81,13 @@
       delete document.documentElement.dataset.theme;
     } else {
       document.documentElement.dataset.theme = attribute;
+    }
+  });
+
+  // Each time the preview shows other HTML, once it is in the page.
+  $effect(() => {
+    if (shown?.html !== undefined && article) {
+      void drawDiagrams(article);
     }
   });
 
@@ -272,6 +283,7 @@
       <article
         class="preview"
         aria-label="Document preview"
+        bind:this={article}
         onclick={followLink}
         onauxclick={blockAuxiliaryClick}
       >
