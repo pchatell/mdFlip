@@ -21,6 +21,8 @@ Story #24 draws Mermaid code blocks as diagrams, offline. ADR 0002 has the backe
 ## Consequences
 
 - Diagrams are laid out exactly as Mermaid draws them, in Chromium (WebView2) and WebKit: on the production build under this CSP, the same `viewBox` as without a CSP, and no CSP violation.
+- The view inserts Mermaid's SVG with `innerHTML` and no sanitizer of its own: the only safety is `securityLevel: 'strict'`, under which Mermaid sanitizes labels with DOMPurify. Any later change to `MERMAID_CONFIG` must keep `strict`; its unit test pins it.
+- A rejected render can leave Mermaid's temporary `#d<id>` element in `document.body` for the session; it is not visible to the reader, and story #25, which reports render errors, removes it.
 - A crafted Mermaid label can inject CSS, not script, in the window: attribute-selector probing and `url()` beacons, which `img-src https:` already allows for plain Markdown images (ADR 0012).
 - The first diagram of a session loads about 650 kB gzip of JS on demand (Mermaid's core, the ELK layout and the diagram type's chunk); the entry chunk grows by about 1 kB.
 - A static chunk split off the entry would not be counted by the budget; Vite's build output shows one.
