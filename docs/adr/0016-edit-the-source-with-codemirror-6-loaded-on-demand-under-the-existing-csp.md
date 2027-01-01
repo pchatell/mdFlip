@@ -1,4 +1,4 @@
-# 15. Edit the source with CodeMirror 6, loaded on demand, under the existing CSP
+# 16. Edit the source with CodeMirror 6, loaded on demand, under the existing CSP
 
 - Status: accepted
 - Date: 2026-12-23
