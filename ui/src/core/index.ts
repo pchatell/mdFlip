@@ -9,4 +9,5 @@ export * from "./launch";
 export * from "./view-header";
 export * from "./tabs";
 export * from "./theme";
+export * from "./editor-buffer";
 export * from "./diagrams";
