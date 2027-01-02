@@ -8,11 +8,15 @@
      (command line, double-click, "Open with") gets a tab too (#12). It
      applies the theme the reader chose (#34) to the root element.
      Mermaid blocks of the preview are drawn as diagrams (#24).
-     The editor and the mode toggle arrive with their stories (#27). -->
+     Each tab opens in preview mode; the mode toggle, first header button,
+     or Ctrl+E switches it to its source text in the editor and back, the
+     preview then showing the edited text, rendered by the backend and not
+     saved (#27, ADR 0018). -->
 <script lang="ts">
   import {
     adjacentTab,
     afterClose,
+    afterEdit,
     afterFollow,
     afterLaunch,
     afterOpen,
@@ -23,13 +27,20 @@
     DEFAULT_THEME,
     displayedDocument,
     emptyScreen,
+    forgetMode,
     forgetPosition,
     headerFileName,
+    modeOf,
+    modeShortcut,
+    modeToggle,
     positionOf,
     rememberPosition,
     shortcutStep,
     showsTabs,
     themeAttribute,
+    withMode,
+    type EditorBuffer,
+    type Modes,
     type ReadingPositions,
     type Screen,
     type ThemeChoice,
@@ -37,6 +48,8 @@
   import { onMount, tick } from "svelte";
   import type { DocumentGateway } from "../gateways";
   import { drawDiagrams } from "./diagrams";
+  import Editor from "./Editor.svelte";
+  import Icon from "./icons/Icon.svelte";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
   import Tabs from "./Tabs.svelte";
 
@@ -56,6 +69,18 @@
   /** Set once the reader chooses, so a late saved value does not override it. */
   let chosen = false;
   let theme: ThemeChoice = $state(DEFAULT_THEME);
+  /** The mode of each tab: preview until the reader switches it. */
+  let modes: Modes = $state(new Map());
+  const mode = $derived(shown ? modeOf(modes, shown.id) : null);
+  const toggle = $derived(mode ? modeToggle(mode) : null);
+  /**
+   * The text edited in each tab, until it returns to preview. Not reactive:
+   * the editor owns the text it shows, and a keystroke costs no render.
+   */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- not reactive on purpose
+  const drafts = new Map<number, EditorBuffer>();
+  /** Set while an edited text is rendered, so that the mode switches once. */
+  let switching = false;
 
   // The saved choice, read once at startup. Until it arrives the system
   // theme applies, which is also the default.
@@ -141,7 +166,47 @@
     }
     await display(next);
     positions = forgetPosition(positions, id);
+    modes = forgetMode(modes, id);
+    drafts.delete(id);
     await gateway.closeDocument(id);
+  }
+
+  /**
+   * Switches the displayed tab to the other mode. Back in preview, the text
+   * edited is rendered by the backend first, so the preview shows it at
+   * once; the tab then keeps it for the next edit. A text left as it was
+   * needs no render.
+   */
+  async function toggleMode() {
+    if (!shown || switching) {
+      return;
+    }
+    const id = shown.id;
+    if (modeOf(modes, id) === "preview") {
+      modes = withMode(modes, id, "edit");
+      return;
+    }
+    const draft = drafts.get(id);
+    if (draft === undefined || draft.text === shown.content) {
+      drafts.delete(id);
+      modes = withMode(modes, id, "preview");
+      return;
+    }
+    switching = true;
+    try {
+      const content = draft.text;
+      const html = await gateway.renderDocument(id, content);
+      const next = html === null ? screen : afterEdit(screen, id, content, html);
+      if (next === screen) {
+        // The backend cannot render, or the tab was closed meanwhile.
+        return;
+      }
+      screen = next;
+      drafts.delete(id);
+      modes = withMode(modes, id, "preview");
+    } finally {
+      switching = false;
+    }
   }
 
   async function open() {
@@ -169,9 +234,14 @@
   /**
    * Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is.
    * Ctrl+W closes the displayed document, and does nothing when none is
-   * open.
+   * open. Ctrl+E toggles its mode, from the editor too.
    */
   function onkeydown(event: KeyboardEvent) {
+    if (modeShortcut(event)) {
+      event.preventDefault();
+      void toggleMode();
+      return;
+    }
     if (closeShortcut(event)) {
       event.preventDefault();
       if (screen.displayed !== null) {
@@ -257,6 +327,17 @@
     <span class="file-name">{headerFileName(screen)}</span>
   {/if}
   <div class="actions">
+    {#if toggle}
+      <button
+        type="button"
+        class="icon-button"
+        aria-label={toggle.label}
+        title={toggle.label}
+        onclick={toggleMode}
+      >
+        <Icon name={toggle.icon} />
+      </button>
+    {/if}
     <MoreOptionsMenu
       {gateway}
       disabled={opening}
@@ -273,7 +354,16 @@
     {#if screen.error}
       <p class="error" role="alert">{screen.error}</p>
     {/if}
-    {#if shown}
+    {#if shown && mode === "edit"}
+      <!-- One editor per tab: it opens with the tab's edited text. -->
+      {#key shown.id}
+        {@const id = shown.id}
+        <Editor
+          content={drafts.get(id)?.text ?? shown.content}
+          onChange={(buffer) => drafts.set(id, buffer)}
+        />
+      {/key}
+    {:else if shown}
       <!-- The only HTML injected: rendered and sanitized by the backend
            (ammonia), and the CSP forbids inline scripts (ADR 0009).
            Its typography is in preview.css. -->
@@ -338,6 +428,26 @@
   .actions {
     display: flex;
     gap: 0.25rem;
+  }
+
+  /* As the More options button (docs/style-guide.md, "Header buttons"). */
+  .icon-button {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    color: var(--color-muted);
+    background: none;
+    cursor: pointer;
+    transition: var(--transition-colour);
+  }
+
+  .icon-button:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
   }
 
   .document {

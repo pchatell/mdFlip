@@ -38,6 +38,12 @@ export interface DocumentGateway {
    */
   closeDocument(id: number): Promise<void>;
   /**
+   * The preview of `content`, the text edited in the tab `id`, rendered as
+   * that document (its images resolve from its folder). Nothing is saved.
+   * `null` when the backend cannot answer; `""` for a tab closed meanwhile.
+   */
+  renderDocument(id: number, content: string): Promise<string | null>;
+  /**
    * Calls `onLaunch` for each file the system asks MdFlip to open (command
    * line, double-click, "Open with"), those of the launch that started the
    * app first.
@@ -53,7 +59,8 @@ export interface DocumentGateway {
  * The real backend, through the `open_document` (ADR 0007),
  * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
  * (ADR 0010), `get_theme` and `set_theme` (ADR 0011), and `show_document`
- * `close_document` and `watch_launches` (ADR 0014) IPC commands.
+ * `close_document` and `watch_launches` (ADR 0014), and `render_document`
+ * (ADR 0018) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -103,6 +110,15 @@ export class TauriDocumentGateway implements DocumentGateway {
       await invoke<null>("close_document", { id });
     } catch (error) {
       console.error("MdFlip: cannot close the document", error);
+    }
+  }
+
+  async renderDocument(id: number, content: string): Promise<string | null> {
+    try {
+      return await invoke<string>("render_document", { id, content });
+    } catch (error) {
+      console.error("MdFlip: cannot render the edited text", error);
+      return null;
     }
   }
 
