@@ -13,9 +13,15 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
+import {
+  closeSearchPanel,
+  findNext,
+  findPrevious,
+  openSearchPanel,
+  search,
+} from "@codemirror/search";
 import { EditorState, type Text } from "@codemirror/state";
-import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { drawSelection, EditorView, type KeyBinding, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import "./editor.css";
 import { createSearchPanel } from "./search-panel";
@@ -35,6 +41,32 @@ const markdownClasses = HighlightStyle.define([
   { tag: tags.quote, class: "md-quote" },
   { tag: tags.processingInstruction, class: "md-mark" },
 ]);
+
+/**
+ * The search keys of the story only (#31, ADR 0018): Ctrl+F opens the panel,
+ * F3 / Ctrl+G and their Shift variants go to the next / previous match,
+ * Escape closes it. Not the whole `searchKeymap`, which also binds Ctrl+D,
+ * Ctrl+Shift+L and Ctrl+Alt+G (multi-selection, go to line): no story
+ * describes those.
+ */
+const findKeymap: readonly KeyBinding[] = [
+  { key: "Mod-f", run: openSearchPanel, scope: "editor search-panel" },
+  {
+    key: "F3",
+    run: findNext,
+    shift: findPrevious,
+    scope: "editor search-panel",
+    preventDefault: true,
+  },
+  {
+    key: "Mod-g",
+    run: findNext,
+    shift: findPrevious,
+    scope: "editor search-panel",
+    preventDefault: true,
+  },
+  { key: "Escape", run: closeSearchPanel, scope: "editor search-panel" },
+];
 
 /**
  * An editor in `parent`, holding `content`. `onChange` gets the document
@@ -57,7 +89,7 @@ export function createEditor(
         drawSelection(),
         // Literal and case-insensitive: regular expressions are out of scope (#31).
         search({ literal: true, caseSensitive: false, top: true, createPanel: createSearchPanel }),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...findKeymap]),
         // GitHub Flavored Markdown, like the preview (#19). The language
         // alone, not `markdown()`: that one also loads the HTML, CSS and
         // JavaScript languages to highlight raw HTML, which the preview
