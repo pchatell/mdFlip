@@ -1,5 +1,6 @@
 // Steps of the `editing` epic, on the UI.
 // - "Edit text with Markdown syntax highlighting" (issue #28).
+// - "Highlight Mermaid syntax in mermaid blocks" (issue #29).
 // Edit mode is reached through #27: until then the editor is mounted alone
 // on `editor-harness.html`, with the document a step supplies.
 import { expect, type Page } from "@playwright/test";
@@ -190,4 +191,78 @@ Then("it appears without visible delay", async ({ page }) => {
     `typing latency on 5,000 lines: median ${median.toFixed(2)} ms, all ${sorted.map((ms) => ms.toFixed(1)).join(", ")}`,
   );
   expect(median).toBeLessThan(latencyBudgetMs);
+});
+
+// Steps of "Highlight Mermaid syntax in mermaid blocks" (issue #29).
+
+/** A fenced code block of `language` holding `code`. */
+const fence = (language: string, code: string) => `\`\`\`${language}\n${code}\n\`\`\``;
+
+/** A regular expression matching exactly `text`. */
+const exactly = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+
+/** The elements the editor marks as Mermaid syntax (`mmd-keyword`, `mmd-operator`, ...). */
+const mermaidSyntax = (page: Page) => source(page).locator('[class*="mmd-"]');
+
+When(
+  "I type a {string} block containing {string}",
+  async ({ page }, language: string, code: string) => {
+    const block = fence(language, code);
+    await source(page).click();
+    // Line by line: Enter starts a line, like a writer's keystroke.
+    const lines = block.split("\n");
+    for (const [n, line] of lines.entries()) {
+      if (n > 0) {
+        await page.keyboard.press("Enter");
+      }
+      await page.keyboard.type(line);
+    }
+    await expect.poll(() => editorText(page)).toBe(block);
+  },
+);
+
+Then(
+  "{string}, {string} and {string} are highlighted as Mermaid syntax",
+  async ({ page }, first: string, second: string, third: string) => {
+    for (const text of [first, second, third]) {
+      await expect(
+        mermaidSyntax(page).filter({ hasText: exactly(text) }),
+        `"${text}" is not marked as Mermaid syntax`,
+      ).toHaveCount(1);
+    }
+  },
+);
+
+Given("a {string} block followed by {string}", async ({ page }, language: string, text: string) => {
+  await openEditor(page, `${fence(language, "graph TD\n  A --> B")}\n${text}\n`);
+});
+
+Given(
+  "a {string} code block containing {string}",
+  async ({ page }, language: string, code: string) => {
+    await openEditor(page, `${fence(language, code)}\n`);
+  },
+);
+
+When("I view the source in edit mode", async ({ page }) => {
+  await expect(source(page)).toBeVisible();
+  await expect(source(page).locator(".cm-line").first()).toHaveText(/^```/);
+});
+
+Then("{string} is highlighted as a heading", async ({ page }, text: string) => {
+  const line = source(page).locator(".cm-line", { hasText: exactly(text) });
+  await expect(line).toHaveCount(1);
+  // The heading text, without its `#` marks, carries the heading class.
+  const words = text.replace(/^#+\s*/, "");
+  await expect(line.locator(".md-heading:not(.md-mark)", { hasText: words })).toHaveCount(1);
+  await expect(line.locator('[class*="mmd-"]')).toHaveCount(0);
+  // The block before it is still Mermaid: the heading is not read as its source.
+  await expect(mermaidSyntax(page).filter({ hasText: exactly("graph") })).toHaveCount(1);
+});
+
+Then("{string} is not highlighted as a Mermaid keyword", async ({ page }, word: string) => {
+  const line = source(page).locator(".cm-line", { hasText: word });
+  await expect(line).toHaveCount(1);
+  await expect(line.locator(".mmd-keyword")).toHaveCount(0);
+  await expect(mermaidSyntax(page)).toHaveCount(0);
 });
