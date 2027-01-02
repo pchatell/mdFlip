@@ -1,7 +1,9 @@
 // Steps of the `editing` epic, on the UI.
 // - "Edit text with Markdown syntax highlighting" (issue #28).
 // Edit mode is reached through #27: until then the editor is mounted alone
-// on `editor-harness.html`, with the document a step supplies.
+// on `editor-harness.html`, with the document a step supplies. "{string} is
+// open in edit mode" opens the file in the mocked backend too, so that the
+// page can save it (issue #10, steps/saving.ts).
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "./fixtures";
 
@@ -10,6 +12,7 @@ declare global {
     /** Set by the page of the editor (`ui/src/harness/editor-harness.ts`). */
     editorHarness?: {
       content?: string;
+      document?: unknown;
       changes?: { buffer: { text: string; lineCount: number }; at: number }[];
     };
     /** The time of each `keydown`, recorded by the latency step. */
@@ -18,7 +21,8 @@ declare global {
 }
 
 /** The editable source text of the editor. */
-const source = (page: Page) => page.getByRole("textbox", { name: "Markdown source", exact: true });
+export const source = (page: Page) =>
+  page.getByRole("textbox", { name: "Markdown source", exact: true });
 
 /** The class the editor gives each kind of Markdown element. */
 const highlightClasses: Record<string, string> = {
@@ -67,17 +71,23 @@ const typedCharacters = "abcdefghijkl";
 /** The latency budget of docs/architecture.md, "Performance and lightness". */
 const latencyBudgetMs = 16;
 
-/** Opens the editor with `content` and waits until it can be typed into. */
-async function openEditor(page: Page, content: string) {
-  await page.addInitScript((text) => {
-    window.editorHarness = { content: text };
-  }, content);
+/**
+ * Opens the editor with `content` and waits until it can be typed into.
+ * `document` is the open payload of the backend the text belongs to.
+ */
+async function openEditor(page: Page, content: string, document?: unknown) {
+  await page.addInitScript(
+    ([text, opened]) => {
+      window.editorHarness = { content: text, document: opened };
+    },
+    [content, document] as const,
+  );
   await page.goto("/editor-harness.html");
   await expect(source(page)).toBeVisible();
 }
 
 /** The text the editor holds, as the page recorded it. */
-async function editorText(page: Page): Promise<string> {
+export async function editorText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const changes = window.editorHarness?.changes ?? [];
     return changes.at(-1)?.buffer.text ?? window.editorHarness?.content ?? "";
@@ -95,8 +105,9 @@ Given("I am in edit mode and have typed {string}", async ({ page }, text: string
   await expect.poll(() => editorText(page)).toBe(text);
 });
 
-Given("{string} is open in edit mode", async ({ page }) => {
-  await openEditor(page, notes);
+Given("{string} is open in edit mode", async ({ page, backend }, name: string) => {
+  backend.addFile(name, { content: notes, html: "" });
+  await openEditor(page, notes, backend.openInTab(name));
 });
 
 Given("a file of 5,000 lines is open in edit mode", async ({ page }) => {

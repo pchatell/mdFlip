@@ -30,7 +30,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * (a restart of MdFlip), any other value refused. Launches follow
  * ADR 0014 too: a launch opens its file like the dialog, and
  * `watch_launches` sends it through its channel, a launch made before the
- * UI subscribed once it does.
+ * UI subscribed once it does. Saves follow ADR 0018: `save_document`
+ * writes the text of a tab to its file, kept as what is on disk, unless
+ * the file was made read-only, which gives `CannotWrite`.
  */
 export class MockBackend {
   private readonly files = new Map<string, MockFile>();
@@ -41,6 +43,8 @@ export class MockBackend {
   private readonly tabs: { id: number; name: string }[] = [];
   /** The documents as their tabs opened them, by file name. */
   private readonly opened = new Map<string, { content: string; html: string }>();
+  /** The files made read-only, by name. */
+  private readonly readOnly = new Set<string>();
   /** The last tab id given. */
   private lastId = 0;
   /** The id of the tab displayed, if any. */
@@ -112,6 +116,10 @@ export class MockBackend {
         return this.showDocument((args as { id?: unknown }).id);
       case "close_document":
         return this.closeDocument((args as { id?: unknown }).id);
+      case "save_document": {
+        const { id, content } = args as { id?: unknown; content?: unknown };
+        return this.saveDocument(id, content);
+      }
       case "watch_launches":
         return this.watchLaunches((args as { onLaunch?: unknown }).onLaunch);
       case "get_theme":
@@ -216,6 +224,44 @@ export class MockBackend {
     this.addRecent(name);
     this.displayed = tab.id;
     return { id: tab.id, path: pathOf(name), fileName: name, ...shown };
+  }
+
+  /**
+   * Opens `name` in a tab, as a launch or the dialog would, and gives its
+   * open payload, for a page that shows a document without the window's
+   * open flow (the editor harness).
+   */
+  openInTab(name: string): unknown {
+    const file = this.files.get(name);
+    if (file === undefined || "error" in file) {
+      throw new Error(`the mocked backend cannot open "${name}"`);
+    }
+    return this.show(name, file);
+  }
+
+  /** `name` can no longer be written, as after `chmod a-w`. */
+  makeReadOnly(name: string): void {
+    this.readOnly.add(name);
+  }
+
+  /** The text `name` holds on disk, if it exists. */
+  onDisk(name: string): string | undefined {
+    const file = this.files.get(name);
+    return file === undefined || "error" in file ? undefined : file.content;
+  }
+
+  private saveDocument(id: unknown, content: unknown): Reply {
+    const tab = this.tabs.find((known) => known.id === id);
+    if (tab === undefined || typeof content !== "string") {
+      return { err: { kind: "NotFound", fileName: "" } };
+    }
+    if (this.readOnly.has(tab.name)) {
+      return { err: { kind: "CannotWrite", fileName: tab.name } };
+    }
+    const saved = { ...(this.opened.get(tab.name) ?? { html: "" }), content };
+    this.opened.set(tab.name, saved);
+    this.files.set(tab.name, saved);
+    return { ok: null };
   }
 
   /** The file names of the open tabs, in order. */
