@@ -7,12 +7,25 @@
  * constructable stylesheets, and the Markdown highlighting is a set of class
  * names, coloured by `editor.css`.
  */
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState, type Text } from "@codemirror/state";
+import {
+  EditorSelection,
+  EditorState,
+  Prec,
+  type StateCommand,
+  type Text,
+} from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import {
+  linkFromSelection,
+  toggleWrap,
+  type TextEdit,
+  type TextRange,
+  type TextSource,
+} from "../core";
 import "./editor.css";
 
 /**
@@ -30,6 +43,45 @@ const markdownClasses = HighlightStyle.define([
   { tag: tags.quote, class: "md-quote" },
   { tag: tags.processingInstruction, class: "md-mark" },
 ]);
+
+/**
+ * A command applying a formatting rule of `core/formatting` to each
+ * selection range, in one transaction kept as its own undo step (#81).
+ */
+function formatCommand(rule: (source: TextSource, range: TextRange) => TextEdit): StateCommand {
+  return ({ state, dispatch }) => {
+    const source: TextSource = {
+      length: state.doc.length,
+      slice: (from, to) => state.doc.sliceString(from, to),
+    };
+    const spec = state.changeByRange((range) => {
+      const edit = rule(source, range);
+      return {
+        changes: [...edit.changes],
+        range: EditorSelection.range(edit.selection.anchor, edit.selection.head),
+      };
+    });
+    dispatch(
+      state.update(spec, {
+        scrollIntoView: true,
+        userEvent: "input.format",
+        annotations: isolateHistory.of("full"),
+      }),
+    );
+    return true;
+  };
+}
+
+/**
+ * The formatting shortcuts (#81), with Obsidian's bindings; `Mod` is Ctrl
+ * on Windows and Linux. They take precedence over `defaultKeymap`, which
+ * binds `Mod-i` to selecting the parent syntax node.
+ */
+export const formatKeymap = [
+  { key: "Mod-b", run: formatCommand((source, range) => toggleWrap(source, range, "**")) },
+  { key: "Mod-i", run: formatCommand((source, range) => toggleWrap(source, range, "*")) },
+  { key: "Mod-k", run: formatCommand(linkFromSelection) },
+];
 
 /**
  * An editor in `parent`, holding `content`. `onChange` gets the document
@@ -50,6 +102,7 @@ export function createEditor(
         lineNumbers(),
         history(),
         drawSelection(),
+        Prec.high(keymap.of(formatKeymap)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         // GitHub Flavored Markdown, like the preview (#19). The language
         // alone, not `markdown()`: that one also loads the HTML, CSS and
