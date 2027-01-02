@@ -33,6 +33,26 @@ export interface DiagramBlock {
   isConnected(): boolean;
   /** Shows the SVG Mermaid drew in place of the source. */
   show(svg: string): void;
+  /** Shows why Mermaid cannot draw the diagram (#25), as plain text. */
+  showError(message: string): void;
+}
+
+/** The message shown when Mermaid gives no text for its error. */
+const UNKNOWN_ERROR = "Mermaid cannot draw this diagram.";
+
+/**
+ * What the reader is told about a diagram Mermaid cannot draw (#25):
+ * Mermaid's own error text (its parser names the line and what it
+ * expected), or a general sentence when it gives none.
+ */
+export function diagramErrorMessage(error: unknown): string {
+  const text =
+    typeof error === "string"
+      ? error
+      : typeof error === "object" && error !== null && "message" in error
+        ? String(error.message)
+        : "";
+  return text.trim() || UNKNOWN_ERROR;
 }
 
 /** Draws the blocks of one document. */
@@ -46,7 +66,7 @@ let drawn = 0;
  * diagram, and then draws block after block, one document after the
  * other: Mermaid lays a diagram out in the page and cannot draw two at
  * once. A block that left the page is skipped. A diagram Mermaid cannot
- * draw keeps its source (telling the reader why is story #25).
+ * draw shows Mermaid's error instead (#25), and the next ones are drawn.
  */
 export function createDiagramDrawer(load: () => Promise<Mermaid>): DiagramDrawer {
   let mermaid: Promise<Mermaid> | null = null;
@@ -79,6 +99,9 @@ export function createDiagramDrawer(load: () => Promise<Mermaid>): DiagramDrawer
         }
       } catch (error) {
         console.error("MdFlip: cannot draw a Mermaid diagram", error);
+        if (block.isConnected()) {
+          block.showError(diagramErrorMessage(error));
+        }
       }
     }
   }

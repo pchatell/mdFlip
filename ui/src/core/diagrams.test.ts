@@ -1,15 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDiagramDrawer, MERMAID_CONFIG, type DiagramBlock, type Mermaid } from "./diagrams";
+import {
+  createDiagramDrawer,
+  diagramErrorMessage,
+  MERMAID_CONFIG,
+  type DiagramBlock,
+  type Mermaid,
+} from "./diagrams";
 
 /** A block of the preview holding `source`, recording what it is shown. */
 function block(source: string, connected = true) {
   const shown: string[] = [];
-  const value: DiagramBlock & { shown: string[]; connected: boolean } = {
+  const errors: string[] = [];
+  const value: DiagramBlock & { shown: string[]; errors: string[]; connected: boolean } = {
     source,
     shown,
+    errors,
     connected,
     isConnected: () => value.connected,
     show: (svg) => shown.push(svg),
+    showError: (message) => errors.push(message),
   };
   return value;
 }
@@ -113,16 +122,35 @@ describe("drawing the Mermaid diagrams of the preview", () => {
     expect(mermaid.render.mock.calls.map(([, text]) => text)).toEqual(["a", "b", "c"]);
   });
 
-  it("leaves the source of a diagram Mermaid cannot draw, and draws the next ones", async () => {
+  it("shows Mermaid's error in place of a diagram it cannot draw, and draws the next ones", async () => {
     const { mermaid, load } = fakeMermaid();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    mermaid.render.mockRejectedValueOnce(new Error("Parse error"));
-    const broken = block("nope");
+    mermaid.render.mockRejectedValueOnce(
+      new Error("Parse error on line 1:\ngraph TD; A-->\n--------------^\nExpecting 'NODE_STRING'"),
+    );
+    const broken = block("graph TD; A-->");
     const fine = block("graph TD");
     await createDiagramDrawer(load)([broken, fine]);
     expect(broken.shown).toEqual([]);
+    expect(broken.errors).toEqual([
+      "Parse error on line 1:\ngraph TD; A-->\n--------------^\nExpecting 'NODE_STRING'",
+    ]);
     expect(fine.shown).toHaveLength(1);
+    expect(fine.errors).toEqual([]);
     expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+  });
+
+  it("does not show an error whose block left the page while it was drawn", async () => {
+    const { mermaid, load } = fakeMermaid();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const leaving = block("nope");
+    mermaid.render.mockImplementationOnce(() => {
+      leaving.connected = false;
+      return Promise.reject(new Error("Parse error"));
+    });
+    await createDiagramDrawer(load)([leaving]);
+    expect(leaving.errors).toEqual([]);
     error.mockRestore();
   });
 
@@ -142,5 +170,23 @@ describe("drawing the Mermaid diagrams of the preview", () => {
     expect(second.shown).toHaveLength(1);
     expect(load).toHaveBeenCalledTimes(2);
     error.mockRestore();
+  });
+});
+
+describe("the message of a diagram Mermaid cannot draw", () => {
+  it("is Mermaid's own error text, trimmed", () => {
+    expect(diagramErrorMessage(new Error("  Parse error on line 1:\nExpecting 'EOF'\n"))).toBe(
+      "Parse error on line 1:\nExpecting 'EOF'",
+    );
+    expect(diagramErrorMessage("No diagram type detected")).toBe("No diagram type detected");
+    expect(diagramErrorMessage({ message: "Lexical error on line 2" })).toBe(
+      "Lexical error on line 2",
+    );
+  });
+
+  it("falls back to a general sentence when Mermaid gives no text", () => {
+    for (const error of [undefined, null, 42, {}, new Error(""), "  "]) {
+      expect(diagramErrorMessage(error)).toBe("Mermaid cannot draw this diagram.");
+    }
   });
 });

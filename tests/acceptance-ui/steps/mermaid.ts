@@ -116,3 +116,59 @@ Then("I see three diagrams in document order", async ({ page }) => {
   );
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
+
+// - "Report Mermaid syntax errors" (issue #25).
+
+/** The error shown in place of a diagram Mermaid cannot draw. */
+const diagramError = (page: Page) => preview(page).locator("pre.mermaid [role=alert]");
+
+Given(
+  'a file with a "mermaid" block containing {string}',
+  ({ backend, memory }, source: string) => {
+    backend.addFile("invalid.md", mermaidFile([`${source}\n`]));
+    memory.set("file", "invalid.md");
+    memory.set("source", source);
+  },
+);
+
+Then("I see an error message in place of the diagram", async ({ page, memory }) => {
+  const alert = diagramError(page);
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toBeVisible();
+  // No diagram is drawn, and the error sits in the diagram's block, where
+  // the source still shows so that the writer can find what to fix.
+  await expect(drawn(page)).toHaveCount(0);
+  await expect(preview(page).locator("pre.mermaid")).toHaveCount(1);
+  await expect(preview(page).locator("pre.mermaid")).toContainText(memory.get("source") ?? "");
+  // Mermaid's own error element, left in the body, is gone too (ADR 0016).
+  await expect(page.locator("body > [id^='dmermaid-diagram-']")).toHaveCount(0);
+});
+
+Then("the message says what is wrong", async ({ page }) => {
+  // Mermaid's own parser error, not a fixed sentence: it names the line
+  // (as Mermaid counts it), quotes the source and says what it expected
+  // where the diagram stops.
+  const alert = diagramError(page);
+  await expect(alert).toContainText(/^Parse error on line \d+:/);
+  await expect(alert).toContainText("graph TD; A-->");
+  await expect(alert).toContainText(/Expecting .*got 'EOF'/);
+});
+
+Given(
+  "a file with an invalid diagram followed by a paragraph {string}",
+  ({ backend, memory }, text: string) => {
+    const file = mermaidFile(["graph TD; A-->\n"]);
+    backend.addFile("invalid.md", {
+      content: `${file.content}\n${text}\n`,
+      html: `${file.html}<p>${text}</p>\n`,
+    });
+    memory.set("file", "invalid.md");
+  },
+);
+
+Then("I see the paragraph {string}", async ({ page }, text: string) => {
+  await expect(diagramError(page)).toBeVisible();
+  const paragraph = preview(page).getByText(text, { exact: true });
+  await expect(paragraph).toBeVisible();
+  await expect(paragraph).toHaveJSProperty("tagName", "P");
+});
