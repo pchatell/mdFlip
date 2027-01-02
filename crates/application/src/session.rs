@@ -67,6 +67,11 @@ impl Session {
         })
     }
 
+    /// The open document `id`, to record a save, if any.
+    pub(crate) fn document_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
+        self.documents.get_mut(id)
+    }
+
     /// Closes the open document `id`; returns the id now displayed, if any.
     pub(crate) fn close(&mut self, id: DocumentId) -> Option<DocumentId> {
         self.documents.close(id)

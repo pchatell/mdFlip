@@ -67,6 +67,10 @@ mod tests {
         fn canonical_path(&self, path: &Path) -> PathBuf {
             PathBuf::from(path.display().to_string().replace("/./", "/"))
         }
+
+        fn write(&self, _path: &Path, _text: &str) -> Result<(), DocumentError> {
+            Err(DocumentError::CannotWrite)
+        }
     }
 
     fn store() -> FakeStore {

@@ -11,6 +11,7 @@ mod open_from_launch;
 mod ports;
 mod recent_files;
 mod render_preview;
+mod save_document;
 mod session;
 mod show_document;
 mod theme;
@@ -25,6 +26,7 @@ pub use ports::{
 };
 pub use recent_files::{ListRecentFiles, OpenRecentFile, RecentOpenFailure, RecordRecentFile};
 pub use render_preview::RenderPreview;
+pub use save_document::{SaveDocument, SaveFailure};
 pub use session::Session;
 pub use show_document::ShowDocument;
 pub use theme::{ChooseTheme, GetTheme};

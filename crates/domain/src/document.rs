@@ -21,7 +21,9 @@ pub const MARKDOWN_FILTER: FileFilter = FileFilter {
     extensions: &["md", "markdown"],
 };
 
-/// A document read from disk: where it comes from and its raw text.
+/// A document read from disk: where it comes from and its raw text, the
+/// text last read or saved. An edited text that differs from it is an
+/// unsaved change (#10).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     path: PathBuf,
@@ -52,9 +54,22 @@ impl Document {
     pub fn file_name(&self) -> String {
         file_name(&self.path)
     }
+
+    /// Whether `text`, the text being edited, differs from the text last
+    /// read or saved: the document then has unsaved changes.
+    #[must_use]
+    pub fn has_changes(&self, text: &str) -> bool {
+        self.content != text
+    }
+
+    /// Records that `text` was written to the file: it is now the saved
+    /// text, and editing it back to it leaves no unsaved change.
+    pub fn mark_saved(&mut self, text: impl Into<String>) {
+        self.content = text.into();
+    }
 }
 
-/// Why a document could not be opened.
+/// Why a document could not be opened or saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentError {
     /// No file at that path.
@@ -63,6 +78,8 @@ pub enum DocumentError {
     CannotRead,
     /// The file is not UTF-8 text.
     NotUtf8,
+    /// The file cannot be written (read-only, folder rights, a full disk).
+    CannotWrite,
 }
 
 impl fmt::Display for DocumentError {
@@ -71,6 +88,7 @@ impl fmt::Display for DocumentError {
             Self::NotFound => "the file does not exist",
             Self::CannotRead => "the file cannot be read",
             Self::NotUtf8 => "the file is not UTF-8 text",
+            Self::CannotWrite => "the file cannot be written",
         })
     }
 }
@@ -154,5 +172,27 @@ mod tests {
         assert_eq!(DocumentError::NotFound.to_string(), "the file does not exist");
         assert_eq!(DocumentError::CannotRead.to_string(), "the file cannot be read");
         assert_eq!(DocumentError::NotUtf8.to_string(), "the file is not UTF-8 text");
+        assert_eq!(
+            DocumentError::CannotWrite.to_string(),
+            "the file cannot be written"
+        );
+    }
+
+    #[test]
+    fn an_edited_text_other_than_the_saved_one_is_an_unsaved_change() {
+        let document = Document::new("notes.md", "# Notes\n");
+        assert!(!document.has_changes("# Notes\n"));
+        assert!(document.has_changes("# Notes\n\nMore.\n"));
+        assert!(document.has_changes(""));
+    }
+
+    #[test]
+    fn a_saved_text_becomes_the_text_of_the_document() {
+        let mut document = Document::new("notes.md", "# Notes\n");
+        document.mark_saved("# Notes\n\nMore.\n");
+        assert_eq!(document.content(), "# Notes\n\nMore.\n");
+        assert!(!document.has_changes("# Notes\n\nMore.\n"));
+        assert!(document.has_changes("# Notes\n"));
+        assert_eq!(document.path(), Path::new("notes.md"));
     }
 }

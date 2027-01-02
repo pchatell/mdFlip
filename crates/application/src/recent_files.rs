@@ -197,6 +197,10 @@ mod tests {
         fn canonical_path(&self, path: &Path) -> PathBuf {
             path.to_path_buf()
         }
+
+        fn write(&self, _path: &Path, _text: &str) -> Result<(), DocumentError> {
+            Err(DocumentError::CannotWrite)
+        }
     }
 
     #[test]
