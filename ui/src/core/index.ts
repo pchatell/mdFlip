@@ -11,3 +11,4 @@ export * from "./tabs";
 export * from "./theme";
 export * from "./editor-buffer";
 export * from "./diagrams";
+export * from "./search";

@@ -256,6 +256,8 @@ The editor uses the same column and the same width as the preview, so switching 
 | Bold, italic, strikethrough text | rendered bold, italic, struck as in preview |
 | Link text / URL | `--color-accent` / `--color-muted` |
 | Code spans and fenced code | `--font-code` on `--color-code-background`; fenced blocks use the [Code highlighting](#code-highlighting) colours |
+| Search panel (Ctrl+F, #31) | above the text, 1 px `--color-border` bottom border, `--font-text` at `0.8125rem`; a row Find field, status ("1 of 3", "No results") in `--color-faint`, Previous, Next; a row Replace field, Replace, Replace all; a close button on the right. Fields `1.75rem` high, radius `4px`, 1 px `--color-border`; buttons as header buttons, with text |
+| Search matches | every match on `--color-highlight`; the current one on `--color-selection` with a 1 px `--color-accent` outline |
 
 Mermaid source inside fenced blocks uses the same token colours (story #29).
 
