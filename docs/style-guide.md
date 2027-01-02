@@ -257,7 +257,7 @@ The editor uses the same column and the same width as the preview, so switching 
 | Link text / URL | `--color-accent` / `--color-muted` |
 | Code spans and fenced code | `--font-code` on `--color-code-background`; fenced blocks use the [Code highlighting](#code-highlighting) colours |
 
-Mermaid source inside fenced blocks uses the same token colours (story #29).
+Mermaid source inside `mermaid` fences uses the same token colours (story #29): diagram types, directions and statement words (`graph`, `TD`, `subgraph`, `participant`) in `--code-keyword`, links and messages (`-->`, `==>`, `->>`) in `--code-constant`, strings in `--code-string`, `%%` comments in `--code-comment`, italic. Other fences keep the plain code style.
 
 ### Motion
 
