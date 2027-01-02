@@ -1,6 +1,6 @@
 /**
  * Draws the Mermaid blocks of the preview (#24, ADR 0016), in the app
- * theme (#26, ADR 0017). Mermaid is bundled, so it works offline, but in
+ * theme (#26, ADR 0018). Mermaid is bundled, so it works offline, but in
  * its own chunks: `import()` fetches it with the first document that holds
  * a diagram, never at startup.
  */

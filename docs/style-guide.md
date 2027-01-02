@@ -185,7 +185,7 @@ Syntax colours are in [Code highlighting](#code-highlighting).
 
 ### Mermaid diagrams
 
-Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. The diagram uses the `base` Mermaid theme with `fontFamily` set to `--font-text` and colours taken from the tokens of the theme the window shows (`primaryColor: --color-surface`, `primaryBorderColor: --color-border`, `lineColor: --color-muted`, `primaryTextColor: --color-text`, `darkMode` in the dark theme), without Mermaid's gradient outline and drop shadow; it is redrawn when the theme changes (#26, ADR 0017). Syntax errors (story #25) use `--color-error` and `--color-error-background`.
+Centred in the column, `margin: 1.5em 0`, `overflow-x: auto`. The diagram uses the `base` Mermaid theme with `fontFamily` set to `--font-text` and colours taken from the tokens of the theme the window shows (`primaryColor: --color-surface`, `primaryBorderColor: --color-border`, `lineColor: --color-muted`, `primaryTextColor: --color-text`, `darkMode` in the dark theme), without Mermaid's gradient outline and drop shadow; it is redrawn when the theme changes (#26, ADR 0018). Syntax errors (story #25) use `--color-error` and `--color-error-background`.
 
 ## Interface
 

@@ -13,7 +13,7 @@ import type { EffectiveTheme } from "./theme";
 export const MERMAID_CLASS = "mermaid";
 
 /**
- * The theme a diagram is drawn in (#26, ADR 0017): the theme the window
+ * The theme a diagram is drawn in (#26, ADR 0018): the theme the window
  * shows.
  */
 export type DiagramTheme = EffectiveTheme;

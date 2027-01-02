@@ -1,4 +1,4 @@
-# 17. Diagrams follow the effective app theme, drawn with Mermaid's base theme and the tokens
+# 18. Diagrams follow the effective app theme, drawn with Mermaid's base theme and the tokens
 
 - Status: accepted
 - Date: 2027-01-01
