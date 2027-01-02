@@ -2,7 +2,8 @@
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
 //! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014, `close_document`
-//! delivered by #92); `watch_launches` is in `launch`. Images are inlined in
+//! delivered by #92) and #118 (ADR 0018, `render_document`);
+//! `watch_launches` is in `launch`. Images are inlined in
 //! the `html` field of the open payloads, whose shape is unchanged (#77,
 //! ADR 0012).
 //! Payloads are camelCase JSON.
@@ -322,6 +323,32 @@ fn set_title(window: &WebviewWindow, title: &str) {
     if let Err(error) = window.set_title(title) {
         eprintln!("MdFlip: cannot set the window title: {error}");
     }
+}
+
+/// `render_document(id, content)`: the sanitized preview of `content`, the
+/// text edited in the tab `id` (#27), rendered as the document of that tab:
+/// its relative images resolve from the document's folder, as on open. The
+/// session is unchanged: nothing is saved. An unknown `id` gives an empty
+/// string (the tab was closed meanwhile).
+///
+/// The session lock is not held while the text is rendered.
+// Tauri hands `State` and the arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn render_document(session: State<'_, Mutex<Session>>, id: u64, content: String) -> String {
+    render_edited(&session, DocumentId::new(id), content)
+}
+
+/// The preview of `content` as the document `id`, or `""` for an unknown id.
+fn render_edited(session: &Mutex<Session>, id: DocumentId, content: String) -> String {
+    let path = session
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .document(id)
+        .map(|document| document.path().to_path_buf());
+    path.map_or_else(String::new, |path| {
+        render(&Document::new(path, content)).into_string()
+    })
 }
 
 /// `get_theme()`: the theme the reader chose, `"light"`, `"dark"` or
@@ -656,6 +683,37 @@ mod tests {
                 "<span class=\"image-placeholder\">gone</span></p>\n"
             )
         );
+    }
+
+    #[test]
+    fn an_edited_text_is_rendered_as_the_document_of_its_tab() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        let notes = dir.path().join("notes.md");
+        fs::write(&notes, "# Title").unwrap();
+        fs::write(dir.path().join("logo.png"), b"foo").unwrap();
+        let session = Mutex::new(Session::new());
+        let id = read_recent_or_record(&store, &notes)
+            .show(&mut session.lock().unwrap())
+            .id;
+
+        let html = render_edited(&session, id, "# Title\n\nParagraph\n\n![logo](logo.png)".into());
+        assert_eq!(
+            html,
+            concat!(
+                "<h1 id=\"user-content-title\">Title</h1>\n<p>Paragraph</p>\n",
+                "<p><img src=\"data:image/png;base64,Zm9v\" alt=\"logo\"></p>\n"
+            )
+        );
+        // Nothing is saved: the file and the tab keep the text read.
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "# Title");
+        assert_eq!(session.lock().unwrap().document(id).unwrap().content(), "# Title");
+    }
+
+    #[test]
+    fn an_edited_text_of_an_unknown_tab_renders_nothing() {
+        let session = Mutex::new(Session::new());
+        assert_eq!(render_edited(&session, DocumentId::new(7), "# Title".into()), "");
     }
 
     #[test]
