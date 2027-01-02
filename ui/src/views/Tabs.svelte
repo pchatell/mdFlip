@@ -4,21 +4,32 @@
      one selected. A click shows a document; Left and Right move between
      tabs when one has the focus. The close button, shown on the displayed
      tab and on hover, and a middle click close a tab (#92); Ctrl+W is
-     handled by the window. The row scrolls without a scrollbar and keeps
+     handled by the window. A tab with unsaved changes shows a `•` in
+     place of its close button, which comes back on hover, and its label
+     adds "unsaved changes" (#10). The row scrolls without a scrollbar and keeps
      the displayed tab in view. -->
 <script lang="ts">
   import { tick } from "svelte";
-  import { adjacentTab, focusedTabStep, tabLabels, type OpenedDocument } from "../core";
+  import {
+    adjacentTab,
+    focusedTabStep,
+    tabLabels,
+    unsavedLabel,
+    type OpenedDocument,
+  } from "../core";
   import Icon from "./icons/Icon.svelte";
 
   let {
     documents,
     displayed,
+    unsaved = new Set(),
     onshow,
     onclose,
   }: {
     documents: readonly OpenedDocument[];
     displayed: number | null;
+    /** The ids of the tabs with unsaved changes. */
+    unsaved?: ReadonlySet<number>;
     onshow: (id: number) => void;
     onclose: (id: number) => void;
   } = $props();
@@ -70,9 +81,11 @@
   {#each documents as document (document.id)}
     {@const selected = document.id === displayed}
     {@const label = labels.get(document.id)}
+    {@const dirty = unsaved.has(document.id)}
     <div
       class="tab"
       class:selected
+      class:unsaved={dirty}
       role="presentation"
       onauxclick={(event) => onauxclick(event, document.id)}
       {onmousedown}
@@ -83,6 +96,7 @@
         class="label"
         data-id={document.id}
         aria-selected={selected}
+        aria-label={dirty ? unsavedLabel(label ?? document.fileName, true) : undefined}
         tabindex={selected ? 0 : -1}
         title={document.path}
         onclick={() => onshow(document.id)}
@@ -99,7 +113,10 @@
         tabindex="-1"
         onclick={() => onclose(document.id)}
       >
-        <Icon name="x" size={12} />
+        <span class="cross"><Icon name="x" size={12} /></span>
+        {#if dirty}
+          <span class="dot" aria-hidden="true">•</span>
+        {/if}
       </button>
     </div>
   {/each}
@@ -185,6 +202,24 @@
   .tab:hover .close,
   .tab.selected .close {
     opacity: 1;
+  }
+
+  /* Unsaved changes: a `•` in place of the cross, which comes back on
+     hover. */
+  .cross,
+  .dot {
+    display: grid;
+    grid-area: 1 / 1;
+    place-items: center;
+  }
+
+  .tab.unsaved .close {
+    opacity: 1;
+  }
+
+  .tab.unsaved:not(:hover) .cross,
+  .tab.unsaved:hover .dot {
+    visibility: hidden;
   }
 
   .close:hover {

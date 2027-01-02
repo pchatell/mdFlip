@@ -40,6 +40,11 @@ export interface Screen {
   /** The id of the document displayed, `null` while none is open. */
   displayed: number | null;
   error: string | null;
+  /**
+   * The text edited in each tab that differs from the text last opened or
+   * saved, by id (#10): the tabs with unsaved changes. None when absent.
+   */
+  edits?: ReadonlyMap<number, string>;
 }
 
 export const emptyScreen: Screen = { documents: [], displayed: null, error: null };
