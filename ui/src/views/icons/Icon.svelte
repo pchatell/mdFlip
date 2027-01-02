@@ -4,8 +4,10 @@
   let {
     name,
     size = 16,
-  }: { name: "ellipsis" | "chevron-right" | "chevron-down" | "check" | "x"; size?: number } =
-    $props();
+  }: {
+    name: "ellipsis" | "chevron-right" | "chevron-down" | "check" | "x" | "pencil" | "book-open";
+    size?: number;
+  } = $props();
 </script>
 
 <svg
@@ -30,6 +32,16 @@
   {:else if name === "x"}
     <path d="M18 6 6 18" />
     <path d="m6 6 12 12" />
+  {:else if name === "pencil"}
+    <path
+      d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+    />
+    <path d="m15 5 4 4" />
+  {:else if name === "book-open"}
+    <path d="M12 7v14" />
+    <path
+      d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+    />
   {:else if name === "check"}
     <path d="M20 6 9 17l-5-5" />
   {:else}

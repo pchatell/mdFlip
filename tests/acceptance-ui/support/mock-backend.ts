@@ -9,6 +9,42 @@ export type MockFile =
 
 type Reply = { ok: unknown } | { err: unknown };
 
+/**
+ * The HTML the real renderer (`ComrakRenderer`) gives for a text of ATX
+ * level 1 headings and plain paragraphs, the only Markdown the scenarios
+ * that render an edited text use. Any other markup is kept as text.
+ */
+export function renderSimpleMarkdown(content: string): string {
+  const escape = (text: string) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  const endParagraph = () => {
+    if (paragraph.length > 0) {
+      blocks.push(`<p>${paragraph.map(escape).join("\n")}</p>\n`);
+      paragraph = [];
+    }
+  };
+  for (const line of content.split("\n")) {
+    const heading = /^# +(.*?)\s*$/.exec(line);
+    if (heading) {
+      endParagraph();
+      const title = heading[1] ?? "";
+      const id = title
+        .toLowerCase()
+        .replace(/[^a-z0-9 _-]/g, "")
+        .replace(/ /g, "-");
+      blocks.push(`<h1 id="user-content-${id}">${escape(title)}</h1>\n`);
+    } else if (line.trim() === "") {
+      endParagraph();
+    } else {
+      paragraph.push(line.trim());
+    }
+  }
+  endParagraph();
+  return blocks.join("");
+}
+
 /** Where the mocked backend keeps a file name. */
 const pathOf = (name: string) => `/home/reader/${name}`;
 
@@ -30,7 +66,9 @@ const pathOf = (name: string) => `/home/reader/${name}`;
  * (a restart of MdFlip), any other value refused. Launches follow
  * ADR 0014 too: a launch opens its file like the dialog, and
  * `watch_launches` sends it through its channel, a launch made before the
- * UI subscribed once it does.
+ * UI subscribed once it does. `render_document` follows ADR 0018: it
+ * renders the edited text of an open tab with `renderSimpleMarkdown`,
+ * saves nothing, and gives `""` for an unknown tab.
  */
 export class MockBackend {
   private readonly files = new Map<string, MockFile>();
@@ -112,6 +150,10 @@ export class MockBackend {
         return this.showDocument((args as { id?: unknown }).id);
       case "close_document":
         return this.closeDocument((args as { id?: unknown }).id);
+      case "render_document": {
+        const { id, content } = args as { id?: unknown; content?: unknown };
+        return this.renderDocument(id, content);
+      }
       case "watch_launches":
         return this.watchLaunches((args as { onLaunch?: unknown }).onLaunch);
       case "get_theme":
@@ -247,6 +289,14 @@ export class MockBackend {
       }
     }
     return { ok: null };
+  }
+
+  private renderDocument(id: unknown, content: unknown): Reply {
+    if (typeof content !== "string") {
+      return { err: "invalid content" };
+    }
+    const open = this.tabs.some((tab) => tab.id === id);
+    return { ok: open ? renderSimpleMarkdown(content) : "" };
   }
 
   addFile(name: string, file: MockFile): void {
