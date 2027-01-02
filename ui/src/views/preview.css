@@ -197,6 +197,21 @@
   background: none;
 }
 
+/* A diagram Mermaid cannot draw (#25): Mermaid's error, in the error
+   colours of docs/style-guide.md ("Mermaid diagrams"), above the source
+   the block keeps. */
+.preview pre.mermaid[data-error] .mermaid-error {
+  margin: 0 0 0.75em;
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--color-error);
+  border-radius: 4px;
+  color: var(--color-error);
+  background: var(--color-error-background);
+  font-family: var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Highlighted code (#20, ADR 0015): the backend writes `syntect` scopes as
    `hl-` classes, never inline styles (the CSP forbids them), and the
    colours come from the code tokens of docs/style-guide.md, section "Code
