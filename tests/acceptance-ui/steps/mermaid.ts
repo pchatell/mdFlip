@@ -122,11 +122,14 @@ Then("I see three diagrams in document order", async ({ page }) => {
 /** The error shown in place of a diagram Mermaid cannot draw. */
 const diagramError = (page: Page) => preview(page).locator("pre.mermaid [role=alert]");
 
-Given('a file with a "mermaid" block containing {string}', ({ backend, memory }, source: string) => {
-  backend.addFile("invalid.md", mermaidFile([`${source}\n`]));
-  memory.set("file", "invalid.md");
-  memory.set("source", source);
-});
+Given(
+  'a file with a "mermaid" block containing {string}',
+  ({ backend, memory }, source: string) => {
+    backend.addFile("invalid.md", mermaidFile([`${source}\n`]));
+    memory.set("file", "invalid.md");
+    memory.set("source", source);
+  },
+);
 
 Then("I see an error message in place of the diagram", async ({ page, memory }) => {
   const alert = diagramError(page);
