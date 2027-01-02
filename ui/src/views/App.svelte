@@ -44,7 +44,7 @@
   import type { DocumentGateway } from "../gateways";
   import { drawDiagrams } from "./diagrams";
   import FileName from "./FileName.svelte";
-  import { saveDisplayed } from "./save";
+  import { oneAtATime, saveDisplayed } from "./save";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
   import Tabs from "./Tabs.svelte";
 
@@ -53,8 +53,6 @@
   let screen: Screen = $state(emptyScreen);
   const shown = $derived(displayedDocument(screen));
   let opening = $state(false);
-  /** Set while a save runs, so that Ctrl+S held down writes once. */
-  let saving = false;
   /** The tabs with unsaved changes. */
   const unsaved = $derived(new Set(screen.edits?.keys()));
   /** The scrolling document area, whose offset each tab keeps. */
@@ -178,22 +176,17 @@
     }
   }
 
-  /** Saves the displayed tab, unless a save is already running. */
-  async function save() {
-    if (saving) {
-      return;
-    }
-    saving = true;
-    try {
-      await saveDisplayed(
-        gateway,
-        () => screen,
-        (next) => (screen = next),
-      );
-    } finally {
-      saving = false;
-    }
-  }
+  /**
+   * Saves the displayed tab. A press during a running save is kept and
+   * runs once that save ends, so the edits typed meanwhile are saved too.
+   */
+  const save = oneAtATime(() =>
+    saveDisplayed(
+      gateway,
+      () => screen,
+      (next) => (screen = next),
+    ),
+  );
 
   /**
    * Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is.

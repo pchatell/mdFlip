@@ -22,3 +22,29 @@ export async function saveDisplayed(
   const result = await gateway.saveDocument(pending.id, pending.text);
   write(afterSave(read(), pending.id, pending.text, result));
 }
+
+/**
+ * Runs `run` one call at a time. A call made while one runs is not dropped:
+ * it runs once that one ends, however many calls came meanwhile, so Ctrl+S
+ * held down writes twice at most and edits typed during a save get saved.
+ */
+export function oneAtATime(run: () => Promise<void>): () => Promise<void> {
+  let running = false;
+  let again = false;
+  return async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await run();
+      } while (again);
+    } finally {
+      running = false;
+      again = false;
+    }
+  };
+}
