@@ -119,6 +119,11 @@ impl OpenDocuments {
         self.index_of(id).map(|index| &self.entries[index].document)
     }
 
+    /// The open document `id`, to change it (a save), if any.
+    pub fn get_mut(&mut self, id: DocumentId) -> Option<&mut Document> {
+        self.index_of(id).map(|index| &mut self.entries[index].document)
+    }
+
     /// The id of the document displayed, if any.
     #[must_use]
     pub fn displayed_id(&self) -> Option<DocumentId> {
@@ -299,6 +304,17 @@ mod tests {
         assert!(matches!(again, Opened::New(_)));
         assert_ne!(again.id(), b);
         assert_ne!(again.id(), a);
+    }
+
+    #[test]
+    fn an_open_document_can_be_changed_through_its_id() {
+        let mut documents = OpenDocuments::new();
+        let a = open(&mut documents, "a.md").id();
+        open(&mut documents, "b.md");
+
+        documents.get_mut(a).unwrap().mark_saved("saved");
+        assert_eq!(documents.get(a).unwrap().content(), "saved");
+        assert!(documents.get_mut(DocumentId::new(99)).is_none());
     }
 
     #[test]

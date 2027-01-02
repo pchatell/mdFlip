@@ -192,6 +192,10 @@ mod tests {
                 .cloned()
                 .unwrap_or_else(|| path.to_path_buf())
         }
+
+        fn write(&self, _path: &Path, _text: &str) -> Result<(), DocumentError> {
+            Err(DocumentError::CannotWrite)
+        }
     }
 
     fn open(session: &mut Session, store: &FakeStore, path: &str) -> DocumentId {

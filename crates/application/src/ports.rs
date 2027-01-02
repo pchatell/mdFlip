@@ -4,7 +4,7 @@ use mdflip_domain::{DocumentError, FileFilter, Settings};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-/// Reads files.
+/// Reads and writes files.
 pub trait FileStore {
     /// The whole file as UTF-8 text.
     ///
@@ -17,6 +17,17 @@ pub trait FileStore {
     /// links resolved, so that two spellings of one file compare equal.
     /// `path` as it is when it cannot be resolved.
     fn canonical_path(&self, path: &Path) -> PathBuf;
+
+    /// Replaces the whole file with `text`, as UTF-8 (#10, ADR 0018). The
+    /// file is either left as it was or holds all of `text`, never part of
+    /// it. A file that no longer exists is created again.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError::CannotWrite`] when the file is read-only or cannot be
+    /// written (folder rights, a full disk, an I/O error); the file is then
+    /// unchanged.
+    fn write(&self, path: &Path, text: &str) -> Result<(), DocumentError>;
 }
 
 /// Lets the user choose a file to open (a native dialog in the app).

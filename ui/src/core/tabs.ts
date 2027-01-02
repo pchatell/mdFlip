@@ -29,7 +29,8 @@ export function afterShow(screen: Screen, id: number): Screen {
  * last of the row, or nothing once no document is left; closing another
  * tab keeps the displayed one. The backend applies the same rule for the
  * window title. An id that names no open document changes nothing. A
- * message about an earlier open goes away.
+ * message about an earlier open goes away. The unsaved changes of the tab
+ * closed are dropped; the other tabs keep theirs.
  */
 export function afterClose(screen: Screen, id: number): Screen {
   const index = screen.documents.findIndex((document) => document.id === id);
@@ -41,7 +42,12 @@ export function afterClose(screen: Screen, id: number): Screen {
     screen.displayed === id
       ? ((documents[index] ?? documents.at(-1))?.id ?? null)
       : screen.displayed;
-  return { documents, displayed, error: null };
+  if (screen.edits === undefined) {
+    return { documents, displayed, error: null };
+  }
+  const edits = new Map(screen.edits);
+  edits.delete(id);
+  return { documents, displayed, error: null, edits };
 }
 
 /**

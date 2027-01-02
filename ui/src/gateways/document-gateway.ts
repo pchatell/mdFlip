@@ -5,11 +5,13 @@ import {
   toLaunchResult,
   toOpenError,
   toRecentFiles,
+  toSaveError,
   toThemeChoice,
   type FollowResult,
   type OpenedDocument,
   type OpenResult,
   type RecentFile,
+  type SaveResult,
   type ThemeChoice,
 } from "../core";
 
@@ -38,6 +40,11 @@ export interface DocumentGateway {
    */
   closeDocument(id: number): Promise<void>;
   /**
+   * Writes `content`, the text edited in the tab `id`, to its file. Never
+   * rejects: a failure is a result, and the edited text stays.
+   */
+  saveDocument(id: number, content: string): Promise<SaveResult>;
+  /**
    * Calls `onLaunch` for each file the system asks MdFlip to open (command
    * line, double-click, "Open with"), those of the launch that started the
    * app first.
@@ -53,7 +60,8 @@ export interface DocumentGateway {
  * The real backend, through the `open_document` (ADR 0007),
  * `list_recent_files` and `open_recent_file` (ADR 0008), `follow_link`
  * (ADR 0010), `get_theme` and `set_theme` (ADR 0011), and `show_document`
- * `close_document` and `watch_launches` (ADR 0014) IPC commands.
+ * `close_document` and `watch_launches` (ADR 0014), and `save_document`
+ * (ADR 0018) IPC commands.
  */
 export class TauriDocumentGateway implements DocumentGateway {
   async openDocument(): Promise<OpenResult> {
@@ -103,6 +111,15 @@ export class TauriDocumentGateway implements DocumentGateway {
       await invoke<null>("close_document", { id });
     } catch (error) {
       console.error("MdFlip: cannot close the document", error);
+    }
+  }
+
+  async saveDocument(id: number, content: string): Promise<SaveResult> {
+    try {
+      await invoke<null>("save_document", { id, content });
+      return { status: "saved" };
+    } catch (error) {
+      return { status: "failed", error: toSaveError(error) };
     }
   }
 

@@ -1,8 +1,9 @@
 //! IPC commands: the only entry points of the UI into the backend.
 //!
 //! Contract decided in #60 (ADR 0007), #56 (ADR 0008), #68 (ADR 0009),
-//! #78 (ADR 0010), #90 (ADR 0011) and #73 (ADR 0014, `close_document`
-//! delivered by #92); `watch_launches` is in `launch`. Images are inlined in
+//! #78 (ADR 0010), #90 (ADR 0011), #73 (ADR 0014, `close_document`
+//! delivered by #92) and #117 (ADR 0018, `save_document`); `watch_launches`
+//! is in `launch`. Images are inlined in
 //! the `html` field of the open payloads, whose shape is unchanged (#77,
 //! ADR 0012).
 //! Payloads are camelCase JSON.
@@ -12,7 +13,8 @@ use crate::opener::OpenerPlugin;
 use mdflip_application::{
     ChooseTheme, ChosenDocument, CloseDocument, ExternalOpener, FollowLink, FollowedLink, GetTheme,
     ListRecentFiles, OpenDocument, OpenFailure, OpenRecentFile, RecentOpenFailure, RecordRecentFile,
-    RenderPreview, RenderedHtml, Session, SettingsError, SettingsStore, ShowDocument,
+    RenderPreview, RenderedHtml, SaveDocument, SaveFailure, Session, SettingsError, SettingsStore,
+    ShowDocument,
 };
 use mdflip_domain::{Document, DocumentError, DocumentId, Settings, ThemeChoice};
 use mdflip_infrastructure::{ComrakRenderer, StdFileStore, StdImageStore};
@@ -48,7 +50,8 @@ impl OpenedDocument {
     }
 }
 
-/// Why the chosen file could not be opened.
+/// Why the chosen file could not be opened, or a tab could not be saved
+/// (`CannotWrite`, or `NotFound` with no file name for an unknown tab).
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenError {
@@ -61,6 +64,7 @@ pub enum ErrorKind {
     NotFound,
     CannotRead,
     NotUtf8,
+    CannotWrite,
 }
 
 impl From<DocumentError> for ErrorKind {
@@ -69,12 +73,22 @@ impl From<DocumentError> for ErrorKind {
             DocumentError::NotFound => Self::NotFound,
             DocumentError::CannotRead => Self::CannotRead,
             DocumentError::NotUtf8 => Self::NotUtf8,
+            DocumentError::CannotWrite => Self::CannotWrite,
         }
     }
 }
 
 impl From<OpenFailure> for OpenError {
     fn from(failure: OpenFailure) -> Self {
+        Self {
+            kind: failure.error.into(),
+            file_name: failure.file_name(),
+        }
+    }
+}
+
+impl From<SaveFailure> for OpenError {
+    fn from(failure: SaveFailure) -> Self {
         Self {
             kind: failure.error.into(),
             file_name: failure.file_name(),
@@ -318,6 +332,34 @@ fn close_tab(session: &Mutex<Session>, id: DocumentId) -> String {
     session.window_title()
 }
 
+/// `save_document(id, content)`: writes `content`, the text edited in the
+/// tab `id`, to the file the session holds for that tab (the webview never
+/// sends a path), which then keeps it as the tab's saved text. The file is
+/// replaced through a temporary file (ADR 0018). Fails with
+/// `{ kind: "CannotWrite", fileName }` when the file cannot be written, or
+/// `{ kind: "NotFound", fileName: "" }` for an unknown `id`; the tab then
+/// keeps the text it had.
+///
+/// Async so that the write runs off the main thread.
+#[tauri::command]
+pub async fn save_document(
+    session: State<'_, Mutex<Session>>,
+    id: u64,
+    content: String,
+) -> Result<(), OpenError> {
+    save(&session, DocumentId::new(id), &content)
+}
+
+fn save(session: &Mutex<Session>, id: DocumentId, content: &str) -> Result<(), OpenError> {
+    let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+    SaveDocument::new(&StdFileStore)
+        .execute(&mut session, id, content)
+        .map_err(|failure| {
+            eprintln!("MdFlip: {failure}");
+            OpenError::from(failure)
+        })
+}
+
 fn set_title(window: &WebviewWindow, title: &str) {
     if let Err(error) = window.set_title(title) {
         eprintln!("MdFlip: cannot set the window title: {error}");
@@ -462,6 +504,7 @@ mod tests {
             (DocumentError::NotFound, "NotFound"),
             (DocumentError::CannotRead, "CannotRead"),
             (DocumentError::NotUtf8, "NotUtf8"),
+            (DocumentError::CannotWrite, "CannotWrite"),
         ] {
             let failure = OpenFailure {
                 path: PathBuf::from("docs/locked.md"),
@@ -631,6 +674,56 @@ mod tests {
         assert_eq!(show_tab(&session, b), None);
         assert_eq!(close_tab(&session, a), "MdFlip");
         assert_eq!(session.lock().unwrap().current_id(), None);
+    }
+
+    #[test]
+    fn a_save_writes_the_file_of_the_tab() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Notes\n").unwrap();
+        let session = Mutex::new(Session::new());
+        let id = read_recent_or_record(&store, &path)
+            .show(&mut session.lock().unwrap())
+            .id;
+
+        save(&session, id, "# Notes\n\nMore.\n").unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Notes\n\nMore.\n");
+        assert_eq!(
+            session.lock().unwrap().document(id).unwrap().content(),
+            "# Notes\n\nMore.\n"
+        );
+    }
+
+    #[test]
+    fn a_failed_save_is_sent_with_its_kind_and_file_name() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = JsonSettingsStore::new(dir.path().join("settings.json"));
+        let path = dir.path().join("notes.md");
+        fs::write(&path, "# Notes\n").unwrap();
+        let session = Mutex::new(Session::new());
+        let id = read_recent_or_record(&store, &path)
+            .show(&mut session.lock().unwrap())
+            .id;
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+
+        let error = save(&session, id, "changed").unwrap_err();
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            json!({ "kind": "CannotWrite", "fileName": "notes.md" })
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Notes\n");
+        assert_eq!(
+            serde_json::to_value(save(&session, DocumentId::new(99), "x").unwrap_err()).unwrap(),
+            json!({ "kind": "NotFound", "fileName": "" })
+        );
+
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
     }
 
     /// Records `path` in the recent files, then reads it as a recent file.

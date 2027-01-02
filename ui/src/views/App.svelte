@@ -8,7 +8,11 @@
      (command line, double-click, "Open with") gets a tab too (#12). It
      applies the theme the reader chose (#34) to the root element.
      Mermaid blocks of the preview are drawn as diagrams (#24).
-     The editor and the mode toggle arrive with their stories (#27). -->
+     Ctrl+S saves the displayed tab when it has unsaved changes, which the
+     file name or the tab flags (#10); a failed save shows its message in
+     the banner.
+     The editor and the mode toggle arrive with their stories (#27): edit
+     mode then reports each change with `afterEdit`. -->
 <script lang="ts">
   import {
     adjacentTab,
@@ -22,11 +26,13 @@
     closeShortcut,
     DEFAULT_THEME,
     displayedDocument,
+    displayedIsDirty,
     emptyScreen,
     forgetPosition,
     headerFileName,
     positionOf,
     rememberPosition,
+    saveShortcut,
     shortcutStep,
     showsTabs,
     themeAttribute,
@@ -37,6 +43,8 @@
   import { onMount, tick } from "svelte";
   import type { DocumentGateway } from "../gateways";
   import { drawDiagrams } from "./diagrams";
+  import FileName from "./FileName.svelte";
+  import { oneAtATime, saveDisplayed } from "./save";
   import MoreOptionsMenu from "./MoreOptionsMenu.svelte";
   import Tabs from "./Tabs.svelte";
 
@@ -45,6 +53,8 @@
   let screen: Screen = $state(emptyScreen);
   const shown = $derived(displayedDocument(screen));
   let opening = $state(false);
+  /** The tabs with unsaved changes. */
+  const unsaved = $derived(new Set(screen.edits?.keys()));
   /** The scrolling document area, whose offset each tab keeps. */
   let area: HTMLElement | undefined = $state();
   /** The preview of the displayed document, whose Mermaid blocks are drawn. */
@@ -167,11 +177,28 @@
   }
 
   /**
+   * Saves the displayed tab. A press during a running save is kept and
+   * runs once that save ends, so the edits typed meanwhile are saved too.
+   */
+  const save = oneAtATime(() =>
+    saveDisplayed(
+      gateway,
+      () => screen,
+      (next) => (screen = next),
+    ),
+  );
+
+  /**
    * Ctrl+Tab and Ctrl+Shift+Tab move between tabs, wherever the focus is.
    * Ctrl+W closes the displayed document, and does nothing when none is
-   * open.
+   * open. Ctrl+S saves the displayed one; the webview never saves the page.
    */
   function onkeydown(event: KeyboardEvent) {
+    if (saveShortcut(event)) {
+      event.preventDefault();
+      void save();
+      return;
+    }
     if (closeShortcut(event)) {
       event.preventDefault();
       if (screen.displayed !== null) {
@@ -250,11 +277,12 @@
     <Tabs
       documents={screen.documents}
       displayed={screen.displayed}
+      {unsaved}
       onshow={showTab}
       onclose={closeTab}
     />
   {:else}
-    <span class="file-name">{headerFileName(screen)}</span>
+    <FileName name={headerFileName(screen)} unsaved={displayedIsDirty(screen)} />
   {/if}
   <div class="actions">
     <MoreOptionsMenu
@@ -320,19 +348,6 @@
 
   .view-header.scrolled {
     border-bottom-color: var(--color-border);
-  }
-
-  .file-name {
-    position: absolute;
-    left: 50%;
-    max-width: calc(100% - 8rem);
-    overflow: hidden;
-    transform: translateX(-50%);
-    font-size: 0.8125rem;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--color-muted);
   }
 
   .actions {
