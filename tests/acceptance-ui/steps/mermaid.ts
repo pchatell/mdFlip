@@ -1,10 +1,17 @@
 // Steps of the `mermaid` epic, on the UI with the backend mocked.
 // - "Render Mermaid diagrams in preview" (issue #24). "When I open it" is
 //   in steps/layout.ts.
+// - "Match diagrams to the light or dark theme" (issue #26): the light
+//   theme comes from the emulated system appearance (the default choice is
+//   System), the dark one from the More options menu before a file is
+//   open, and the switch while reading from the system appearance. The
+//   colours asserted are the tokens docs/style-guide.md gives diagrams.
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { MockFile } from "../support/mock-backend";
+import type { MockBackend, MockFile } from "../support/mock-backend";
+import { openFile } from "../support/view-header";
 import { preview } from "./preview";
-import { Given, Then } from "./fixtures";
+import { chooseTheme } from "./theme";
+import { Given, Then, When } from "./fixtures";
 
 /**
  * A small diagram of each type the story names: its source, the
@@ -115,4 +122,99 @@ Then("I see three diagrams in document order", async ({ page }) => {
     elements.map((element) => element.getBoundingClientRect().top),
   );
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
+});
+
+type Appearance = "light" | "dark";
+
+/**
+ * The fill and outline of a flowchart node in each theme, as browsers
+ * compute them: `--color-surface` and `--color-border` of the theme
+ * (docs/style-guide.md, "Mermaid diagrams" and "Dark theme").
+ */
+const nodeColours: Record<Appearance, { fill: string; stroke: string }> = {
+  light: { fill: "rgb(246, 248, 250)", stroke: "rgb(216, 222, 228)" },
+  dark: { fill: "rgb(37, 38, 43)", stroke: "rgb(51, 53, 59)" },
+};
+
+function appearanceOf(name: string): Appearance {
+  if (name !== "light" && name !== "dark") {
+    throw new Error(`Unknown theme "${name}"`);
+  }
+  return name;
+}
+
+/** The fill and outline of the first node of the flowchart drawn in the preview. */
+const nodeColour = (page: Page) =>
+  drawn(page)
+    .locator(".node .label-container")
+    .first()
+    .evaluate((shape) => {
+      const style = getComputedStyle(shape);
+      return { fill: style.fill, stroke: style.stroke };
+    });
+
+/**
+ * Checks the preview shows the flowchart, drawn once, in `name` colours.
+ * It first waits for the block to be drawn in `name`: until then a redraw
+ * may replace the SVG being measured.
+ */
+async function flowchartIn(page: Page, name: Appearance) {
+  await expect(preview(page).locator("pre.mermaid")).toHaveAttribute("data-drawn", name);
+  const svg = drawn(page);
+  await expect(svg).toHaveCount(1);
+  await expect.poll(() => nodeColour(page)).toEqual(nodeColours[name]);
+  await isDrawn(svg, "flowchart");
+  await expect(svg).toHaveAttribute("id", /^mermaid-diagram-\d+$/);
+}
+
+/** The app in `name`: light from the system appearance, dark chosen in the menu. */
+async function useTheme(
+  page: Page,
+  backend: MockBackend,
+  memory: Map<string, string>,
+  name: Appearance,
+) {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  if (name === "dark") {
+    await chooseTheme(page, backend, memory, "Dark");
+  }
+}
+
+Given("the app uses the {word} theme", async ({ page, backend, memory }, name: string) => {
+  await useTheme(page, backend, memory, appearanceOf(name));
+});
+
+When("I open a file with a flowchart", async ({ page, backend }) => {
+  backend.addFile("flowchart.md", mermaidFile([diagramOf("flowchart").source]));
+  await openFile(page, backend, "flowchart.md");
+  await expect(preview(page)).toBeVisible();
+});
+
+Then("the flowchart uses {word} colours", async ({ page }, name: string) => {
+  await flowchartIn(page, appearanceOf(name));
+});
+
+Given("a file with a flowchart is open in the light theme", async ({ page, backend, memory }) => {
+  await useTheme(page, backend, memory, "light");
+  backend.addFile("flowchart.md", mermaidFile([diagramOf("flowchart").source]));
+  await openFile(page, backend, "flowchart.md");
+  await flowchartIn(page, "light");
+  memory.set("first diagram", (await drawn(page).getAttribute("id")) ?? "");
+});
+
+// No reload: the open document must follow the change.
+When("the app switches to the dark theme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+});
+
+Then("the flowchart is redrawn in dark colours", async ({ page, backend, memory }) => {
+  await flowchartIn(page, "dark");
+  // A new drawing, not the light one recoloured.
+  await expect(drawn(page)).not.toHaveAttribute("id", memory.get("first diagram") ?? "");
+  // A theme chosen in the menu while reading redraws it too.
+  await chooseTheme(page, backend, memory, "Light");
+  await flowchartIn(page, "light");
+  await chooseTheme(page, backend, memory, "Dark");
+  await flowchartIn(page, "dark");
 });

@@ -3,6 +3,8 @@
 // - "Choose the theme manually" (issue #34): the choice is made in the
 //   More options menu, and a restart is a page reload, the mocked backend
 //   keeping the settings.
+// - "Match diagrams to the light or dark theme" (issue #26) uses
+//   `chooseTheme` from steps/mermaid.ts.
 // The system appearance is emulated with `prefers-color-scheme`, the media
 // feature the webview reports. The colours asserted are the background and
 // text tokens of docs/style-guide.md ("Tokens" and "Dark theme").
@@ -52,7 +54,7 @@ const themeItem = (page: Page) => moreOptionsMenu(page).getByRole("menuitem", { 
  * backend fixture is requested by the steps, so it is installed before the
  * page loads, and it keeps the choice.
  */
-async function chooseTheme(
+export async function chooseTheme(
   page: Page,
   backend: MockBackend,
   memory: Map<string, string>,
