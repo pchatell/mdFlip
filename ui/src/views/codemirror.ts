@@ -6,14 +6,19 @@
  * The CSP forbids inline styles: CodeMirror injects its base theme through
  * constructable stylesheets, and the Markdown highlighting is a set of class
  * names, coloured by `editor.css`.
+ *
+ * Search and replace (#31, ADR 0018) is `@codemirror/search` with its own
+ * panel (`search-panel.ts`), opened with Ctrl+F: literal, case-insensitive.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
 import { EditorState, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import "./editor.css";
+import { createSearchPanel } from "./search-panel";
 
 /**
  * Markdown tokens to class names. A heading, emphasis or link class also
@@ -50,7 +55,9 @@ export function createEditor(
         lineNumbers(),
         history(),
         drawSelection(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        // Literal and case-insensitive: regular expressions are out of scope (#31).
+        search({ literal: true, caseSensitive: false, top: true, createPanel: createSearchPanel }),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         // GitHub Flavored Markdown, like the preview (#19). The language
         // alone, not `markdown()`: that one also loads the HTML, CSS and
         // JavaScript languages to highlight raw HTML, which the preview
