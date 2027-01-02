@@ -1,9 +1,13 @@
 // Steps of the `editing` epic, on the UI.
 // - "Edit text with Markdown syntax highlighting" (issue #28).
-// Edit mode is reached through #27: until then the editor is mounted alone
-// on `editor-harness.html`, with the document a step supplies.
+// A file open in edit mode is opened in the window and switched with the
+// mode toggle of #27 (steps/mode.ts). The other steps mount the editor
+// alone on `editor-harness.html`, with the document a step supplies, which
+// records each change with its time for the latency budget.
 import { expect, type Page } from "@playwright/test";
+import { source } from "../support/editor";
 import { Given, Then, When } from "./fixtures";
+import { expectEditMode, markdownFile, openInEditMode } from "./mode";
 
 declare global {
   interface Window {
@@ -16,9 +20,6 @@ declare global {
     keyDowns?: number[];
   }
 }
-
-/** The editable source text of the editor. */
-const source = (page: Page) => page.getByRole("textbox", { name: "Markdown source", exact: true });
 
 /** The class the editor gives each kind of Markdown element. */
 const highlightClasses: Record<string, string> = {
@@ -84,8 +85,14 @@ async function editorText(page: Page): Promise<string> {
   });
 }
 
+// As a `Given` (#28), before the window is loaded: an empty editor. As a
+// `Then` (#27), once a document is open: the window shows its source text.
 Given("I am in edit mode", async ({ page }) => {
-  await openEditor(page, "");
+  if (page.url() === "about:blank") {
+    await openEditor(page, "");
+  } else {
+    await expectEditMode(page);
+  }
 });
 
 Given("I am in edit mode and have typed {string}", async ({ page }, text: string) => {
@@ -95,8 +102,14 @@ Given("I am in edit mode and have typed {string}", async ({ page }, text: string
   await expect.poll(() => editorText(page)).toBe(text);
 });
 
-Given("{string} is open in edit mode", async ({ page }) => {
-  await openEditor(page, notes);
+// A file a step did not write holds the document of "notes.md".
+Given("{string} is open in edit mode", async ({ page, backend, memory }, name: string) => {
+  if (!backend.hasFile(name)) {
+    backend.addFile(name, markdownFile(notes));
+  }
+  const file = backend.file(name);
+  memory.set("source", file && "content" in file ? file.content : "");
+  await openInEditMode(page, backend, name);
 });
 
 Given("a file of 5,000 lines is open in edit mode", async ({ page }) => {
@@ -157,9 +170,9 @@ Then("{string} is removed", async ({ page }, text: string) => {
   await expect(source(page)).not.toContainText(text);
 });
 
-Then("I see a line number next to each line", async ({ page }) => {
+Then("I see a line number next to each line", async ({ page, memory }) => {
   const lines = source(page).locator(".cm-line");
-  const lineCount = notes.split("\n").length;
+  const lineCount = (memory.get("source") ?? notes).split("\n").length;
   await expect(lines).toHaveCount(lineCount);
   const numbers = page.locator(".cm-lineNumbers .cm-gutterElement").filter({ visible: true });
   await expect(numbers).toHaveText(Array.from({ length: lineCount }, (_, n) => `${n + 1}`));
