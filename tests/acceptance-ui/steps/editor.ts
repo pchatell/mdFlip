@@ -1,9 +1,12 @@
 // Steps of the `editing` epic, on the UI.
 // - "Edit text with Markdown syntax highlighting" (issue #28).
+// - "Format text with keyboard shortcuts" (issue #81).
 // Edit mode is reached through #27: until then the editor is mounted alone
 // on `editor-harness.html`, with the document a step supplies.
 import { expect, type Page } from "@playwright/test";
+import { openFile } from "../support/view-header";
 import { Given, Then, When } from "./fixtures";
+import { preview, sampleFileFor } from "./preview";
 
 declare global {
   interface Window {
@@ -190,4 +193,100 @@ Then("it appears without visible delay", async ({ page }) => {
     `typing latency on 5,000 lines: median ${median.toFixed(2)} ms, all ${sorted.map((ms) => ms.toFixed(1)).join(", ")}`,
   );
   expect(median).toBeLessThan(latencyBudgetMs);
+});
+
+// "Format text with keyboard shortcuts" (issue #81). The shortcuts are
+// pressed through the "I press {string}" step of the tabs.
+
+/** The only line of the document the formatting scenarios edit. */
+const firstLine = (page: Page) => source(page).locator(".cm-line").first();
+
+/**
+ * The offset of the caret in the first line, read from the selection of the
+ * page, which CodeMirror keeps on its content; `null` when the selection is
+ * not a caret in that line.
+ */
+async function caretOffset(page: Page): Promise<number | null> {
+  return firstLine(page).evaluate((line) => {
+    const selection = window.getSelection();
+    if (!selection?.isCollapsed || !selection.focusNode || !line.contains(selection.focusNode)) {
+      return null;
+    }
+    const range = document.createRange();
+    range.setStart(line, 0);
+    range.setEnd(selection.focusNode, selection.focusOffset);
+    return range.toString().length;
+  });
+}
+
+Given(
+  "{string} is open in edit mode with the line {string}",
+  async ({ page }, _name: string, line: string) => {
+    await openEditor(page, line);
+    await expect(firstLine(page)).toHaveText(line);
+  },
+);
+
+Given("{string} is open in edit mode with an empty line", async ({ page }) => {
+  await openEditor(page, "");
+  await source(page).click();
+  await expect(source(page)).toBeFocused();
+});
+
+// Selected with the keyboard, as a writer would: from the start of the
+// line, the caret moves to the word, then Shift extends over it.
+Given("{string} is selected", async ({ page }, word: string) => {
+  const line = await editorText(page);
+  const start = line.indexOf(word);
+  expect(start, `"${word}" is not in the line "${line}"`).toBeGreaterThanOrEqual(0);
+  await firstLine(page).click();
+  await expect(source(page)).toBeFocused();
+  // The start of the document, which is the one line: Home goes by the
+  // visual line, which the headless browsers place unreliably.
+  await page.keyboard.press("Control+Home");
+  await expect.poll(() => caretOffset(page)).toBe(0);
+  for (let k = 0; k < start; k++) {
+    await page.keyboard.press("ArrowRight");
+  }
+  for (let k = 0; k < word.length; k++) {
+    await page.keyboard.press("Shift+ArrowRight");
+  }
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(word);
+});
+
+Then("the line reads {string}", async ({ page }, line: string) => {
+  await expect.poll(() => editorText(page)).toBe(line);
+  await expect(firstLine(page)).toHaveText(line);
+});
+
+Then("the caret is between the two pairs of asterisks", async ({ page }) => {
+  await expect(firstLine(page)).toHaveText("****");
+  await expect.poll(() => caretOffset(page)).toBe(2);
+});
+
+Then("the caret is between the parentheses", async ({ page }) => {
+  const line = await editorText(page);
+  const between = line.indexOf("()") + 1;
+  expect(between, `no "()" in the line "${line}"`).toBeGreaterThan(0);
+  await expect.poll(() => caretOffset(page)).toBe(between);
+});
+
+// The app opens a document in preview mode, the mode it starts in.
+Given("{string} is open in preview mode", async ({ page, backend, memory }, name: string) => {
+  backend.addFile(name, sampleFileFor(name));
+  await page.goto("/");
+  await openFile(page, backend, name);
+  await expect(preview(page)).toBeVisible();
+  await preview(page).click();
+  memory.set("name", name);
+  memory.set("displayed", await preview(page).innerHTML());
+  memory.set("commands", String(backend.commands.length));
+});
+
+Then("the document is unchanged", async ({ page, backend, memory }) => {
+  const name = memory.get("name") ?? "";
+  await expect(source(page)).toHaveCount(0);
+  expect(await preview(page).innerHTML()).toBe(memory.get("displayed"));
+  expect(backend.commands.slice(Number(memory.get("commands")))).toEqual([]);
+  expect(backend.file(name)?.content).toBe(sampleFileFor(name).content);
 });
