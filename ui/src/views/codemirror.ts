@@ -14,6 +14,7 @@ import { EditorState, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import "./editor.css";
+import { mermaidHighlighting } from "./mermaid-highlight";
 
 /**
  * Markdown tokens to class names. A heading, emphasis or link class also
@@ -57,6 +58,8 @@ export function createEditor(
         // drops anyway, and nearly doubles the chunk (179 kB gzip, not 105).
         markdownLanguage,
         syntaxHighlighting(markdownClasses),
+        // Mermaid tokens inside `mermaid` fences (#29).
+        mermaidHighlighting,
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Markdown source" }),
         EditorView.updateListener.of((update) => {

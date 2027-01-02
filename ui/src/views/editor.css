@@ -99,3 +99,22 @@
 .editor .md-heading.md-mark {
   color: var(--code-tag);
 }
+
+/* Mermaid highlighting inside `mermaid` fences (#29): class names given by
+   `mermaid-highlight.ts`, in the code colours of the preview. */
+.editor .mmd-keyword {
+  color: var(--code-keyword);
+}
+
+.editor .mmd-operator {
+  color: var(--code-constant);
+}
+
+.editor .mmd-string {
+  color: var(--code-string);
+}
+
+.editor .mmd-comment {
+  color: var(--code-comment);
+  font-style: italic;
+}
