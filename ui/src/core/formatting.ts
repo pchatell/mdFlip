@@ -63,6 +63,27 @@ function carries(stars: number, marker: EmphasisMarker): boolean {
   return marker === "**" ? stars >= 2 : stars % 2 === 1;
 }
 
+/** Whether `text` holds an asterisk run that carries `marker`, so would open or close a span of it. */
+function holdsRun(text: string, marker: EmphasisMarker): boolean {
+  for (const run of text.match(/\*+/g) ?? []) {
+    if (carries(Math.min(run.length, longestRun), marker)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether runs of `left` and `right` asterisks around `text` pair up as one
+ * span of `marker`: the runs are the same length, and no run inside `text`
+ * closes the first span or opens another. Without this, `*a* and *b*` with
+ * ` and ` selected would take the closing star of one span and the opening
+ * star of the next for a pair.
+ */
+function pairsUp(left: number, right: number, text: string, marker: EmphasisMarker): boolean {
+  return left === right && carries(left, marker) && !holdsRun(text, marker);
+}
+
 /**
  * Toggles bold or italic on the selection: removes the marker when the
  * selected text is already formatted with it, the markers just outside the
@@ -77,8 +98,13 @@ export function toggleWrap(source: TextSource, range: TextRange, marker: Emphasi
   // The markers the selection includes: `**hello**` selected.
   const head = source.slice(from, Math.min(to, from + longestRun));
   const tail = source.slice(Math.max(from, to - longestRun), to);
-  const inner = Math.min(leadingStars(head), trailingStars(tail));
-  if (to - from > 2 * inner && carries(inner, marker)) {
+  const leading = leadingStars(head);
+  const trailing = trailingStars(tail);
+  const inner = Math.min(leading, trailing);
+  if (
+    to - from > 2 * inner &&
+    pairsUp(leading, trailing, source.slice(from + inner, to - inner), marker)
+  ) {
     return {
       changes: [
         { from, to: from + width, insert: "" },
@@ -91,8 +117,12 @@ export function toggleWrap(source: TextSource, range: TextRange, marker: Emphasi
   // The markers just around the selection: `hello` selected in `**hello**`.
   const before = source.slice(Math.max(0, from - longestRun), from);
   const after = source.slice(to, Math.min(source.length, to + longestRun));
-  const outer = Math.min(trailingStars(before), leadingStars(after));
-  if (carries(outer, marker)) {
+  const opening = trailingStars(before);
+  const closing = leadingStars(after);
+  // An opening run is followed by text, and a closing one preceded by it:
+  // a selection with a space at an end sits between two spans, not in one.
+  const selected = source.slice(from, to);
+  if (!/^\s|\s$/.test(selected) && pairsUp(opening, closing, selected, marker)) {
     return {
       changes: [
         { from: from - width, to: from, insert: "" },

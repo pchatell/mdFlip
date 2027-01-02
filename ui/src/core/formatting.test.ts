@@ -73,6 +73,17 @@ describe("toggleWrap", () => {
     expect(wrap("a ** b", "**", "*")).toBe("a *[**]* b");
   });
 
+  it("does not pair the markers of two different spans", () => {
+    expect(wrap("*a* and *b*", " and ", "*")).toBe("*a**[ and ]**b*");
+    expect(wrap("**bold** and *x*", " and ", "*")).toBe("**bold***[ and ]**x*");
+    expect(wrap("*a* and *b*", "*a* and *b*", "*")).toBe("*[*a* and *b*]*");
+  });
+
+  it("removes a marker around text that holds the other emphasis", () => {
+    expect(wrap("**bold *it* text**", "**bold *it* text**", "**")).toBe("[bold *it* text]");
+    expect(wrap("**bold *it* text**", "bold *it* text", "**")).toBe("[bold *it* text]");
+  });
+
   it("wraps a selection spanning several lines as a whole", () => {
     expect(wrap("one\ntwo", "one\ntwo", "**")).toBe("**[one\ntwo]**");
   });
